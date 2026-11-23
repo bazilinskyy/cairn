@@ -49,6 +49,15 @@ def test_trip_todo_first_saturday_and_last_sunday():
     soon = plan.trip_todo("Faro", "", "2026-11-13", {"stay"}, now)  # starts before any Saturday: today, no deadline gone by
     assert (soon["when"], soon["deadline"], soon["checklist"][1]) == ("2026-11-12", None, ["book accommodation", True])
 
+def test_a_check_in_per_journey_of_a_booking():
+    rows = {"S4151": row("S4151", "AMS", "LIS", D(2026, 10, 28, 7), D(2026, 10, 28, 9)),
+            "SP564": row("SP564", "LIS", "PDL", D(2026, 10, 28, 11), D(2026, 10, 28, 12)),   # connection
+            "SP543": row("SP543", "PDL", "LIS", D(2026, 11, 3, 8), D(2026, 11, 3, 11)),     # return, days later
+            "S4134": row("S4134", "LIS", "AMS", D(2026, 11, 3, 13), D(2026, 11, 3, 17)),
+            "KL1": row("KL1", "AMS", "CDG", D(2026, 10, 30, 8), D(2026, 10, 30, 9), codes=("XYZ789",))}
+    assert sorted(plan.first_of_bookings(rows)) == ["KL1", "S4151", "SP543"]
+
+
 def test_block_two_hours_before_one_after():
     r = row("KL1234", "AMS", "LIS", D(2026, 11, 16, 16, 10), D(2026, 11, 16, 17, 55))
     start, end = plan.block(r, AP)

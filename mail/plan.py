@@ -34,11 +34,16 @@ def booking(row):
 
 
 def first_of_bookings(rows):
-    """{id: row} of the first flight of each booking (flights without a code count alone)."""
-    first = {}
+    """{id: row} of the first flight of each journey of a booking: connections share one check-in, but a return
+    flight days later (same booking) opens its check-in only shortly before it, so it gets its own. Flights without
+    a code count alone."""
+    first, last = {}, {}
     for k, r in sorted(rows.items(), key=lambda kv: kv[1]["dep_local"]):
-        first.setdefault(booking(r) or k, (k, r))
-    return dict(first.values())
+        code = booking(r) or k
+        if code not in last or _t(r["dep_local"]) - _t(last[code]["arr_local"]) >= STAY:
+            first[k] = r
+        last[code] = r
+    return first
 
 
 def todo(row, airports, now):
