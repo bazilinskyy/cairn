@@ -165,8 +165,12 @@ def test_cairn_ground_ids_and_payload():
 
 
 class StayCairn:
-    def __init__(self):
-        self.posted, self.deleted = [], []
+    def __init__(self, held=()):
+        self.posted, self.deleted, self.held, self.asked = [], [], list(held), 0
+
+    def stays(self):
+        self.asked += 1
+        return self.held
 
     def add_stay(self, stay):
         self.posted.append(stay)
@@ -194,7 +198,23 @@ def test_stays_sent_once_and_cancellations_deleted():
     state["stays"]["C1"]["cancelled"] = True
     tripmail.sync_stays(state, con)
     assert [s["code"] for s in con.posted] == ["B1", "C1", "B1"] and con.deleted == ["stays/2"]
-    assert state["stays"]["C1"]["contrail"] is None
+    assert state["stays"]["C1"]["contrail"] == [None, "cancelled"]
+    tripmail.sync_stays(state, con)
+    assert con.deleted == ["stays/2"] and con.asked == 0  # deleted once; Cairn not asked for its stays
+
+
+def test_a_cancelled_booking_sent_some_other_way_is_found_by_its_code():
+    stay = lambda c, start: {"what": "stay", "provider": "Booking.com", "code": c, "place": "Pakse", "country": "Laos",
+                             "start": start, "end": "2026-12-23", "type": "Hostel", "price": "", "cancelled": True}
+    state = {"stays": {"L1": stay("L1", "2026-12-21"), "L2": stay("L2", "2026-12-20")}}
+    con = StayCairn(held=[{"id": 81, "code": "L1"}, {"id": 82, "code": "L9"}])
+    tripmail.sync_stays(state, con, dry=True)
+    assert con.deleted == [] and "contrail" not in state["stays"]["L1"]
+    tripmail.sync_stays(state, con)  # L1 is in Cairn (history() sent it): deleted; L2 never got there
+    assert con.deleted == ["stays/81"] and con.asked == 2
+    assert state["stays"]["L1"]["contrail"] == state["stays"]["L2"]["contrail"] == [None, "cancelled"]
+    tripmail.sync_stays(state, con)
+    assert con.deleted == ["stays/81"] and con.asked == 2
 
 
 def test_a_stay_cairn_keeps_out_is_not_sent_again():

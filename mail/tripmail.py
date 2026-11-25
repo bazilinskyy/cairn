@@ -571,15 +571,22 @@ STAY_FIELDS = ("code", "what", "provider", "place", "country", "start", "end", "
 
 def sync_stays(state, con, dry=False):
     """Cairn's copy of each hotel, Airbnb and rental car in state["stays"], for its map; Cairn keeps them after
-    tripmail forgets them. New and changed ones are posted, cancelled ones deleted; each remembers what was sent."""
+    tripmail forgets them. New and changed ones are posted, cancelled ones deleted; each remembers what was sent.
+    A cancelled booking this state never sent (history() sent it, or an earlier state did) is found in Cairn by its code."""
+    in_cairn = None  # Cairn's stays by booking code, asked once and only when needed
     for s in state.get("stays", {}).values():
         sent = s.get("contrail")
         if s.get("cancelled"):
-            if sent and sent[0]:  # not one Cairn kept out (no id)
+            if sent is None:
+                if in_cairn is None:
+                    in_cairn = {t.get("code"): t["id"] for t in con.stays() if t.get("code")}
+                sent = [in_cairn.get(s["code"]), "cancelled"]
+            if sent[0]:  # not one Cairn kept out (no id)
                 log(f"{'would delete' if dry else 'delete'} Cairn stay {s['place']} {s['start']} (cancelled)")
                 if not dry:
                     con.delete(f"stays/{sent[0]}")
-                    s["contrail"] = None
+            if not dry:
+                s["contrail"] = [None, "cancelled"]  # done: not asked again
             continue
         body = {k: s.get(k) or "" for k in STAY_FIELDS}
         signature = json.dumps(body, sort_keys=True)
@@ -720,6 +727,10 @@ class CairnHTTP:
     def add_stay(self, stay):
         """Cairn adds the stay, or updates the one with the same booking code."""
         return self._call("POST", "/api/stays", stay)
+
+    def stays(self):
+        """Cairn's hotels, Airbnbs and rental cars."""
+        return self._call("GET", "/api/stays") or []
 
     def been_before(self, names, start, end, home=(), km=NEAR_KM):
         """Where the user was near the trip's places (names, as the doc has them) before it began, as text for the
@@ -1000,7 +1011,7 @@ def history(args, cfg, sec):
             continue
         con.add_stay({k: (getattr(s, k).isoformat() if hasattr(getattr(s, k), "isoformat") else getattr(s, k) or "")
                       for k in STAY_FIELDS})
-    for t in con._call("GET", "/api/stays"):
+    for t in con.stays():
         if t.get("code") in cancelled and t["code"] not in found:
             con.delete(f"stays/{t['id']}")
     for leg in rides.values():
