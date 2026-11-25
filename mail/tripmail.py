@@ -561,6 +561,10 @@ def note_stay(state, s, now):
         reg[s.code] = {k: v.isoformat() if hasattr(v, "isoformat") else v for k, v in s.__dict__.items() if k != "kind"}
     elif s.code in reg:
         reg[s.code]["cancelled"] = True
+    elif s.code:  # never booked here (history() sent it to Cairn, or this state forgot it): sync_stays finds it by code
+        day = lambda d: d.isoformat() if hasattr(d, "isoformat") else d
+        reg[s.code] = {"what": s.what, "provider": s.provider, "code": s.code, "place": s.place or "",
+                       "start": day(s.start) or "", "end": day(s.end or s.start) or now.date().isoformat(), "cancelled": True}
     oldest = (now.date() - timedelta(days=30)).isoformat()
     for code in [c for c, r in reg.items() if (r.get("end") or "9999") < oldest]:
         del reg[code]

@@ -462,8 +462,10 @@ def test_note_stay():
     assert state["stays"]["HM1"]["start"] == "2026-11-01" and "cancelled" not in state["stays"]["HM1"]
     tripmail.note_stay(state, Stay("cancel", "stay", "Airbnb", "HM1"), now)
     assert state["stays"]["HM1"]["cancelled"] is True
-    tripmail.note_stay(state, Stay("cancel", "stay", "Airbnb", "HM2"), now)  # never booked here: nothing to cancel
-    assert "HM2" not in state["stays"]
+    tripmail.note_stay(state, Stay("cancel", "stay", "Airbnb", "HM2"), now)  # never booked here: kept, to look up in Cairn
+    assert state["stays"]["HM2"]["cancelled"] is True and state["stays"]["HM2"]["end"] == "2026-10-21"
+    tripmail.note_stay(state, Stay("cancel", "stay", "Airbnb", ""), now)  # no code: nothing to look up
+    assert "" not in state["stays"]
     tripmail.note_stay(state, Stay("booking", "stay", "Airbnb", "HM3", "Faro", "", date(2026, 9, 1), date(2026, 9, 2)), now)
     assert "HM3" not in state["stays"]  # over for more than a month
 
