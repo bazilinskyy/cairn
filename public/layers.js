@@ -69,8 +69,15 @@ const vectorStyle = b => (typeof b.vector === 'function' ? b.vector() : b.vector
 
 // The base map of a Leaflet map, as chosen in the settings: its raster tiles, or a vector map (drawn by MapLibre once
 // it has loaded; the raster map instead when it cannot load); el gets data-basemap, for the tiles' toning
-function addBasemap(m, el = m.getContainer()) {
-  const key = basemapKey(), b = BASEMAPS[key];
+// latin: the vector map of the same tone in place of OpenStreetMap's tiles, which write each place in its own script
+// (昆明市, ประเทศไทย); the vector maps put the Latin name first (the trip's map, mostly abroad)
+const VECTOR_TWIN = { auto: 'vector-auto', grey: 'vector-positron', 'grey-dark': 'vector-dark', colour: 'vector-liberty' };
+let webgl;  // whether this browser draws WebGL (a vector map needs it): asked once
+const hasWebGL = () => (webgl ??= (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (_) { return false; } })());
+function addBasemap(m, el = m.getContainer(), { latin = false } = {}) {
+  let key = latin && hasWebGL() && VECTOR_TWIN[basemapKey()] || basemapKey();
+  if (BASEMAPS[key].vector && !hasWebGL()) key = BASEMAPS[key].like;  // no WebGL: the raster map of its tone
+  const b = BASEMAPS[key];
   el.dataset.basemap = key;
   delete el.dataset.vector;
   const raster = () => { const [url, attribution, maxZoom = 19] = b.tiles; return L.tileLayer(url, { attribution, maxZoom }); };
@@ -624,7 +631,8 @@ function drawBooks() {
 // or artists in its popup) or a heatmap, as the button on the map says (prefs.code, prefs.music)
 const TOWN_LAYERS = { code: { label: '💻 Code', mode: 'pins', heat: { 0.3: '#1a237e', 0.6: '#536dfe', 0.85: '#8c9eff', 1: '#ffffff' } },
   music: { label: '🎵 Music', mode: 'heat', heat: { 0.3: '#880e4f', 0.6: '#f50057', 0.85: '#ff80ab', 1: '#ffffff' } } };
-const townMode = k => prefs[k] || TOWN_LAYERS[k].mode;
+// on a phone the code pins (one per town) bury whole countries: a heatmap there, unless you chose pins
+const townMode = k => prefs[k] || (k === 'code' && matchMedia('(max-width: 700px)').matches ? 'heat' : TOWN_LAYERS[k].mode);
 function byTown(list) {  // [{ id, name, cc, lat, lon, n, days, first, last, top: [[name, n]] }]
   const towns = new Map();
   list.filter(c => inWin(c.day)).forEach(c => {
@@ -1106,14 +1114,22 @@ function drawHome() {
 
 // The map's standing labels (your places, the ten towns you spent most days in) never on top of each other: where
 // two would meet, the one that matters less (a town further down the ten) gives way until the map moves again
+// from a mark's middle to its label on the right: half the mark, the offset (and a home label's arrow)
+const labelGap = el => (el.classList.contains('home-label') ? 22 : 12);
 function declutterLabels() {
   const rank = el => (el.classList.contains('home-label') ? 0 : +(/^(\d+)\./.exec(el.textContent) || [, 99])[1]);
   const els = [...document.querySelectorAll('#map .leaflet-tooltip.home-label, #map .leaflet-tooltip.city-label')].sort((a, b) => rank(a) - rank(b));
-  const kept = [];
+  const kept = [], edge = document.getElementById('map').getBoundingClientRect();
   els.forEach(el => {
-    el.classList.remove('label-hidden');
-    const r = el.getBoundingClientRect();
+    el.classList.remove('label-hidden', 'label-flipped');
+    el.style.translate = '';
+    let r = el.getBoundingClientRect();
     if (!r.width) return;
+    if (r.right > edge.right - 4) {  // off the map's right edge (a phone): to the left of its mark instead
+      el.style.translate = `${-(r.width + 2 * labelGap(el))}px 0`;
+      el.classList.add('label-flipped');
+      r = el.getBoundingClientRect();
+    }
     const meets = kept.some(k => r.left < k.right + 2 && r.right > k.left - 2 && r.top < k.bottom + 1 && r.bottom > k.top - 1);
     if (meets) el.classList.add('label-hidden'); else kept.push(r);
   });

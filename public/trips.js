@@ -17,6 +17,7 @@ const tripOn = d => d && tripsByDay.find(t => d.slice(0, 10) >= t.start && d.sli
 const tripLink = (t, text) => `<a href="#trip=${dayId(t.id)}" class="sp-link inline" onclick="event.preventDefault(); openTrip('${dayId(t.id)}')">${text || escapeHTML(t.name)}</a>`;
 
 const hm = sec => `${Math.floor(sec / 3600)}:${String(Math.round(sec % 3600 / 60)).padStart(2, '0')}`;
+const fmtDayName = d => new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });  // "Mon 11 Jan"
 const tripRange = (a, b) => (b && b !== a ? `${fmtDate(a)} – ${fmtDate(b)}` : fmtDate(a));
 const tripFlags = t => t.countries.map(c => (typeof countryLink === 'function' ? countryLink(c.cc, flagOf(c.cc).trim()) : flagOf(c.cc).trim())).join(' ');
 
@@ -155,11 +156,25 @@ function prepBlock(t, withTitle) {
   const badge = f => (!f.checkin ? '<span class="prep-bad">no check-in to-do</span>'
     : `<span class="prep-ok" title="${escapeHTML(f.checkin.title)}">${f.checkin.status === 'done' ? '✓ checked in' : f.checkin.status === 'open' ? 'check-in to-do' : 'check-in set aside'}${f.checkin.with ? ` (with ${escapeHTML(f.checkin.with)})` : ''}</span>`);
   const ahead = d => (d || '').slice(0, 10) >= today;  // a trip under way: only what is still to come
-  const rows = [
-    ...t.flights.filter(f => ahead(f.date)).map(f => `<li>✈️ <b>${escapeHTML(f.flight_number || '')}</b> ${escapeHTML(f.from_city || f.from)} → ${escapeHTML(f.to_city || f.to)} <small>${escapeHTML(f.date.slice(0, 16).replace(' ', ' at '))}</small> ${badge(f)}</li>`),
-    ...t.ground.filter(g => ahead(g.date)).map(g => `<li>${modeTag(g.mode)}${escapeHTML(g.from)} → ${escapeHTML(g.to)} <small>${escapeHTML(g.date.slice(0, 16).replace(' ', ' at '))}</small></li>`),
-    ...t.stays.filter(x => ahead(x.end || x.start)).map(s => `<li>🏨 ${escapeHTML(s.hotel || s.type || s.place || '')} <small>${escapeHTML(s.place || '')} · ${tripRange(s.start, s.end)} · ${escapeHTML(s.provider || '')}</small></li>`),
-    ...t.cars.filter(c => ahead(c.end || c.start)).map(c => `<li>${rentalIcon(c)} ${rentalName(c)} <small>${escapeHTML(c.place || '')} · ${tripRange(c.start, c.end)} · ${escapeHTML(c.provider || '')}</small></li>`)];
+  // one list by day: the day's flights and rides by time, then where you sleep from that night (and a car picked up)
+  const nights = (a, b) => Math.round((Date.parse(b || a) - Date.parse(a)) / 864e5);
+  const hhmm = d => /\d\d:\d\d/.test(d.slice(11, 16)) ? `<small class="prep-time">${d.slice(11, 16)}</small> ` : '';
+  const items = [
+    ...t.flights.filter(f => ahead(f.date)).map(f => [f.date, `✈️ ${hhmm(f.date)}<b>${escapeHTML(f.flight_number || '')}</b> ${escapeHTML(f.from_city || f.from)} → ${escapeHTML(f.to_city || f.to)} ${badge(f)}`]),
+    ...t.ground.filter(g => ahead(g.date)).map(g => [g.date, `${modeTag(g.mode)}${hhmm(g.date)}${escapeHTML(g.from)} → ${escapeHTML(g.to)}`]),
+    ...t.stays.filter(x => ahead(x.end || x.start)).map(s => { const n = nights(s.start, s.end);
+      return [`${s.start} 99`, `🏨 <b>${escapeHTML(s.hotel || s.type || 'Stay')}</b> ${escapeHTML(s.place || '')} <small>${n ? `${n} night${n > 1 ? 's' : ''}` : ''}${s.provider ? ` · ${escapeHTML(s.provider)}` : ''}</small>`]; }),
+    ...t.cars.filter(c => ahead(c.end || c.start)).map(c => [`${c.start} 98`, `${rentalIcon(c)} ${rentalName(c)} <small>${escapeHTML(c.place || '')} · until ${fmtDayName(c.end || c.start)}${c.provider ? ` · ${escapeHTML(c.provider)}` : ''}</small>`])]
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  const byDay = [];
+  for (const [when, html] of items) {
+    const day = when.slice(0, 10), last = byDay[byDay.length - 1];
+    if (last && last.day === day) last.items.push(html); else byDay.push({ day, items: [html] });
+  }
+  const dayRow = d => `<li class="prep-day"><span class="prep-date">${fmtDayName(d.day)}</span><span class="prep-items">${d.items.map(x => `<span>${x}</span>`).join('')}</span></li>`;
+  const SHOWN = withTitle ? 4 : 8;  // the rest folded: the coming trips' list stays short
+  const rows = [...byDay.slice(0, SHOWN).map(dayRow),
+    ...(byDay.length > SHOWN ? [`<li><details class="prep-more"><summary>${byDay.length - SHOWN} more day${byDay.length - SHOWN > 1 ? 's' : ''}</summary><ul class="prep-list">${byDay.slice(SHOWN).map(dayRow).join('')}</ul></details></li>`] : [])];
   const missing = t.missing.map(m => `<li class="prep-missing" data-key="${escapeHTML(m.key)}">⚠️ ${escapeHTML(m.text)} ` +
     (m.todo ? '<span class="prep-ok">already a to-do</span>' : `<a href="${thingsLink(m)}">Add to Things</a>`) +
     ` <button class="btn btn-ghost" data-prep-no title="Not needed (staying with friends, booked elsewhere)">Not needed</button></li>`).join('');
@@ -442,7 +457,7 @@ function drawTripMap(d, keepView = false) {
   box.dataset.basemap = BASEMAPS[prefs.basemap] ? prefs.basemap : 'auto';
   tripMap = L.map(box, { zoomControl: true, attributionControl: true, worldCopyJump: true });
   toneMap(tripMap);
-  addBasemap(tripMap);
+  addBasemap(tripMap, box, { latin: true });
   const st = lineStyle(), col = k => mapVar('--' + k), bounds = [], local = [];  // local: the trip's own area, without the flights there
   // moves first, under the rest: along the roads solid, the short ones dotted
   d.moves.forEach(m => {

@@ -107,6 +107,18 @@ const NEWER_AIRPORTS = {
 // airports.dat has no time zone ("\\N") for these, so their times could not be read
 const MISSING_TZ = { IST: 'Europe/Istanbul', SAW: 'Europe/Istanbul', OGU: 'Europe/Istanbul', DOH: 'Asia/Qatar' };
 
+// an airline by the code its flight numbers start with, as it is called now: airlines.dat and the lookups still give
+// a defunct airline that once had the code (VJ was Royal Air Cambodge, PC Air Fiji, PS Pacific Southwest), an old
+// name, or none; a flight's airline is set from this when it is loaded, added or changed
+const AIRLINE_NOW = { VJ: 'VietJet Air', '9G': 'Sun PhuQuoc Airways', PC: 'Pegasus Airlines', PS: 'Ukraine International Airlines',
+  S4: 'Azores Airlines', HV: 'Transavia' };
+function airlineNow(f) {
+  const m = /^([A-Z0-9]{2})\s?\d/.exec((f.flight_number || '').toUpperCase()), now = m && AIRLINE_NOW[m[1]];
+  if (!now || f.airline === now) return false;
+  f.airline = now;
+  return true;
+}
+
 function parseAirports(dat) {
   const result = {};
   for (const line of dat.split('\n')) {
@@ -343,6 +355,8 @@ async function init() {
   if (fs.existsSync(FLIGHTS_FILE)) {
     flights = JSON.parse(fs.readFileSync(FLIGHTS_FILE, 'utf8'));
     console.log(`[init] Loaded ${flights.length} flights from ${config.flights_file}`);
+    const renamed = flights.filter(airlineNow).length;
+    if (renamed) { saveFlights(); console.log(`[init] ${renamed} flights given their airline's current name`); }
   } else {
     const csvFile = path.join(__dirname, config.csv_backup);
     if (fs.existsSync(csvFile)) {
@@ -524,6 +538,8 @@ app.post('/api/flights', (req, res) => {
     && ((x.from === f.from && x.to === f.to) || (f.flight_number && x.flight_number === f.flight_number)));
   if (same) return res.status(409).json({ error: 'already there', same });
   delete f.force;
+  airlineNow(f);
+  spellAirports([f.from, f.to]);
   if (!f.distance && airports[f.from] && airports[f.to]) {
     const a = airports[f.from], b = airports[f.to];
     f.distance = haversine(a.lat, a.lon, b.lat, b.lon);
@@ -542,6 +558,7 @@ app.put('/api/flights/:id', (req, res) => {
   const { id, ...changes } = req.body;
   const moved = ('from' in changes && changes.from !== f.from) || ('to' in changes && changes.to !== f.to);
   Object.assign(f, changes);
+  airlineNow(f);
   if (moved && !('distance' in changes) && airports[f.from] && airports[f.to]) {
     const a = airports[f.from], b = airports[f.to];
     f.distance = haversine(a.lat, a.lon, b.lat, b.lon);
@@ -642,13 +659,14 @@ app.post('/api/stays', (req, res) => {
   const s = req.body, bad = badField('stay', s);
   if (bad) return res.status(400).json({ error: bad });
   if (!s.code || !s.place || !s.start) return res.status(400).json({ error: 'code, place and start are required' });
+  if (!s.hotel) delete s.hotel;  // a mail without the hotel's name leaves the one Cairn has
   if (removedStays.has(s.code)) return res.json({ ignored: 'deleted before', code: s.code });
   const same = stays.find(x => x.code === s.code);
   // the same stay from Booking.com's data export (other numbers, same dates): it takes the mail's code and keeps its
   // hotel's position, which a mail does not give
   const exported = !same && stays.find(x => x.source === 'booking' && x.what === s.what && x.start === s.start && (x.end || '') === (s.end || ''));
   if (exported) {
-    Object.assign(exported, { code: s.code, price: s.price || exported.price, type: s.type || exported.type });
+    Object.assign(exported, { code: s.code, price: s.price || exported.price, type: s.type || exported.type, hotel: exported.hotel || s.hotel });
     saveStays();
     return res.json(exported);
   }
@@ -2748,7 +2766,18 @@ function restartOnCodeChange() {
   } catch (e) { console.warn('[restart] cannot watch the code:', e.message); }
 }
 
+// an airport's town as GeoNames spells it, where airports.dat runs it together or capitalises it otherwise ("Phuquoc"
+// is Phu Quoc, "Cluj-napoca" Cluj-Napoca): the airports of your flights, once the towns are read
+function spellAirports(codes) {
+  if (!loadTowns()) return;
+  for (const iata of codes) {
+    const a = airports[iata], name = a && a.city && cities.spelling(towns, a.city, a.lat, a.lon);
+    if (name && name !== a.city) a.city = name;
+  }
+}
+
 init().then(() => {
+  spellAirports(new Set(flights.flatMap(f => [f.from, f.to])));
   const server = app.listen(config.port, config.host, () => {
     console.log(`Cairn running at http://${config.host}:${config.port}`);
     lookUpTrips();

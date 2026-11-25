@@ -759,7 +759,7 @@ A trip's page has **🎬 Replay**: the trip drawn on a map as it happened, day b
 
 ### Coming trips
 
-The **Trips** tab starts with your coming trips (and a trip's own page with **Getting ready**): its flights, each with whether its check-in is in hand, its trains, stays and rental cars, and what is still missing:
+The **Trips** tab starts with your coming trips (and a trip's own page with **Getting ready**): one list by day (`Tue 15 Dec`), each day's flights and trains by time, each flight with whether its check-in is in hand, then where you sleep from that night (the hotel's name from its booking email, the nights, the site) and a rental car picked up; the first days shown and the rest folded; and above it what is still missing:
 - **a check-in to-do** for a flight: one per journey (connecting flights share it); a to-do in Things (`things_db`) that names the flight, or is dated up to three days before it, counts, whether open, done or set aside;
 - **a bed** for every night between arriving and leaving (a night flight or night train is one);
 - **the way there or back**: a trip that starts or ends at an airport that is not one of your home airports, with nothing booked to or from it.
@@ -937,7 +937,7 @@ All flights are in `data/flights.json`, a JSON array; `data/` is gitignored. To 
 | `date` | departure date/time (`YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS`, local time) |
 | `from`, `to` | departure and arrival airport IATA codes |
 | `flight_number` | e.g. `KL1234` |
-| `airline` | airline name |
+| `airline` | airline name (by the code of the flight number, the name the airline has now: VJ is VietJet Air, not the Royal Air Cambodge airlines.dat still lists) |
 | `distance` | great-circle distance in km |
 | `duration` | flight time `HH:MM` |
 | `plane` | aircraft type (e.g. `Boeing 737 MAX 8`) |

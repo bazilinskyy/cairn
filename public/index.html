@@ -372,6 +372,13 @@
 
     /* --- Sports (sports.js) --- */
     .sp-head { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+    .sp-head > .trip-more { display: none; }
+    /* phones and tablets: the trip's header in one row (back, the map, and ⋯ for the journal, the replay and the export) */
+    @media (max-width: 1000px) {
+      .sp-head > .trip-more { display: inline-flex; }
+      .sp-head:not(.more) > .trip-extra { display: none; }
+      #tab-trip .sp-head .btn { white-space: nowrap; }
+    }
     .sp-head h2 { font-size: 16px; font-weight: 600; margin-right: auto; }
     .sp-head select { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font: inherit; }
     .sp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 0 24px; }
@@ -423,6 +430,14 @@
     .prep-list { list-style: none; margin: 4px 0; padding: 0; font-size: 13px; }
     .prep-list li { padding: 3px 0; }
     .prep-list small { color: var(--text2); }
+    .prep-day { display: grid; grid-template-columns: 88px 1fr; gap: 10px; padding: 5px 0 !important; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+    .prep-list > .prep-day:first-child { border-top: none; }
+    .prep-date { color: var(--text2); font-size: 12px; white-space: nowrap; padding-top: 1px; }
+    .prep-items { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .prep-time { font-variant-numeric: tabular-nums; margin-right: 2px; }
+    .prep-more > summary { cursor: pointer; color: var(--accent); font-size: 12px; padding: 4px 0; }
+    .prep-more > .prep-list { margin: 0; }
+    @media (max-width: 480px) { .prep-day { grid-template-columns: 70px 1fr; gap: 8px; } }
     .prep-missing { color: var(--text); }
     .prep-missing a { color: var(--accent); margin-left: 6px; }
     .prep-missing .btn { padding: 2px 8px; font-size: 11px; margin-left: 4px; }
@@ -547,6 +562,30 @@
     tbody td.dim { color: var(--text2); }
     .airport-code { font-weight: 700; color: var(--accent); }
     .arrow { color: var(--text2); margin: 0 4px; }
+    .fl-label { display: none; }
+    /* phones: each flight a two-line row (route, number and date; then airline, distance, time, aircraft, seat), nothing cut off */
+    @media (max-width: 700px) {
+      .flights-page { padding: 16px; }
+      .flights-header { flex-wrap: wrap; }
+      .flights-header .search-box { margin-left: 0; width: 100%; }
+      #flights-table thead { display: none; }
+      #flights-table, #flights-table tbody { display: block; }
+      #flights-table tbody tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 3px; padding: 10px 2px; }
+      #flights-table tbody tr::before { content: ''; flex-basis: 100%; order: 4; }
+      #flights-table tbody td { padding: 0; }
+      #flights-table tbody td.none { display: none; }
+      #flights-table tbody td:nth-child(1) { order: 3; margin-left: auto; white-space: nowrap; font-size: 12px; }
+      #flights-table tbody td:nth-child(2) { order: 1; white-space: nowrap; }
+      #flights-table tbody td:nth-child(3) { order: 2; white-space: nowrap; }
+      #flights-table tbody td:nth-child(n+4):nth-child(-n+8) { font-size: 12px; color: var(--text2); }
+      #flights-table tbody td:nth-child(5) { order: 5; }
+      #flights-table tbody td:nth-child(6) { order: 6; }
+      #flights-table tbody td:nth-child(7) { order: 7; }
+      #flights-table tbody td:nth-child(8) { order: 8; }
+      #flights-table tbody td:nth-child(4) { order: 9; }
+      #flights-table tbody td:nth-child(9) { order: 10; margin-left: auto; }
+      .fl-label { display: inline; }
+    }
 
     /* --- Add flight --- */
     /* one width for the title and the kinds, whatever is chosen (they no longer jump); the forms narrower */
@@ -816,6 +855,8 @@
     .map-legend select:focus-visible, .map-legend input[type="date"]:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; }
     .leaflet-tooltip.city-label, .leaflet-tooltip.home-label { border-radius: 6px; transition: opacity .15s; }
     .leaflet-tooltip.label-hidden { opacity: 0 !important; pointer-events: none; }
+    .leaflet-tooltip.label-flipped::before { display: none; }  /* moved left of its mark: no arrow pointing away */
+    .leaflet-tooltip.home-label { z-index: 100000; }  /* over the other home marks (they sit high with zIndexOffset) */
     .curio-list { margin: 10px 0; }
     .curio-list > summary { cursor: pointer; }
     .curio-list > p { margin-top: 6px; }
@@ -1001,9 +1042,10 @@
         <button class="btn btn-ghost" onclick="closeTrip()">← Trips</button>
         <h2 id="trip-title"></h2>
         <button class="btn btn-ghost" onclick="tripOnMap()">Show on the map</button>
-        <button class="btn btn-ghost" onclick="printJournal()" title="The trip day by day, to print or save as a PDF">🖨️ Journal</button>
-        <button class="btn btn-ghost" onclick="openReplay()" title="The trip replayed on the map, to watch or save as a video">🎬 Replay</button>
-        <details class="export-menu"><summary class="btn btn-ghost" title="The trip as a file">⬇️ Export</summary><div id="trip-export"></div></details>
+        <button class="btn btn-ghost trip-extra" onclick="printJournal()" title="The trip day by day, to print or save as a PDF">🖨️ Journal</button>
+        <button class="btn btn-ghost trip-extra" onclick="openReplay()" title="The trip replayed on the map, to watch or save as a video">🎬 Replay</button>
+        <details class="export-menu trip-extra"><summary class="btn btn-ghost" title="The trip as a file">⬇️ Export</summary><div id="trip-export"></div></details>
+        <button class="btn btn-ghost trip-more" onclick="this.parentElement.classList.toggle('more'); this.setAttribute('aria-expanded', this.parentElement.classList.contains('more'))" aria-expanded="false" aria-label="More: journal, replay, export" title="Journal, replay, export">⋯</button>
       </div>
       <p class="sp-note" id="trip-sub" style="margin: -12px 0 20px"></p>
       <div id="trip-body"></div>
@@ -2312,12 +2354,12 @@ function renderTable(filter = '') {
         <span class="arrow">→</span>
         <span class="airport-code" style="cursor:pointer" title="Airport page" data-iata="${escapeHTML(f.to || '')}">${escapeHTML(f.to || '—')}</span>
       </td>
-      <td class="dim">${escapeHTML(f.flight_number || '—')}</td>
-      <td class="dim"${f.booking ? ` title="Booking ${escapeHTML(f.booking)}"` : ''}>${escapeHTML(f.seat || '—')}${f.class && f.class !== 'Y' ? ` <small>${{ F: 'first', C: 'business', P: 'premium' }[f.class] || ''}</small>` : ''}</td>
-      <td>${f.airline ? airlineLink(f.airline) : '—'}</td>
-      <td class="dim">${f.distance ? fmtDist(f.distance) : '—'}</td>
-      <td class="dim">${escapeHTML(f.duration || '—')}</td>
-      <td class="dim">${escapeHTML(f.plane || '—')}</td>
+      <td class="dim${f.flight_number ? '' : ' none'}">${escapeHTML(f.flight_number || '—')}</td>
+      <td class="dim${f.seat ? '' : ' none'}"${f.booking ? ` title="Booking ${escapeHTML(f.booking)}"` : ''}>${f.seat ? `<span class="fl-label">seat </span>` : ''}${escapeHTML(f.seat || '—')}${f.class && f.class !== 'Y' ? ` <small>${{ F: 'first', C: 'business', P: 'premium' }[f.class] || ''}</small>` : ''}</td>
+      <td class="${f.airline ? '' : 'none'}">${f.airline ? airlineLink(f.airline) : '—'}</td>
+      <td class="dim${f.distance ? '' : ' none'}">${f.distance ? fmtDist(f.distance) : '—'}</td>
+      <td class="dim${f.duration ? '' : ' none'}">${escapeHTML(f.duration || '—')}</td>
+      <td class="dim${f.plane ? '' : ' none'}">${escapeHTML(f.plane || '—')}</td>
       <td style="white-space:nowrap"><button class="del-btn edit-btn" data-edit="flight" data-id="${f.id}" title="Edit this flight" aria-label="Edit this flight">✎</button><button class="del-btn" data-del="flight" data-id="${f.id}" title="Delete this flight" aria-label="Delete this flight">✕</button></td>
     </tr>
   `).join('');

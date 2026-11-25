@@ -192,4 +192,18 @@ function biggestNamed(grid, name) {
   return own || other;
 }
 
-module.exports = { load, townAt, nearest, townNamed, rank, starts, byId, search, biggestNamed, localUnix };
+// The usual spelling of a name written run together or in other capitals ("Phuquoc", "Nhatrang", "Cluj-napoca", as
+// airports.dat has them): a town within maxKm whose name is the same letters; null when there is none
+function spelling(grid, name, lat, lon, maxKm = 40) {
+  const squash = s => norm(s).replace(/[^\p{L}\p{N}]/gu, ''), want = squash(name);
+  if (!grid || !want) return null;
+  let best = null;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    for (const t of grid.get((Math.floor(lat) + dy) + ',' + (Math.floor(lon) + dx)) || []) {
+      if (squash(t.name) === want && km([lat, lon], [t.lat, t.lon]) <= maxKm && (!best || t.pop > best.pop)) best = t;
+    }
+  }
+  return best && best.name;
+}
+
+module.exports = { load, townAt, nearest, townNamed, rank, starts, byId, search, biggestNamed, localUnix, spelling };

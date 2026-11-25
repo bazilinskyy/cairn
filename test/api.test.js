@@ -120,6 +120,16 @@ test('a flight already there is added only when asked again', async () => {
   assert.strictEqual((await call('DELETE', `/api/flights/${added.id}`)).status, 200);
 });
 
+test('a flight gets its airline\'s current name by the code of its number, not a defunct airline\'s', async () => {
+  const f = await (await call('POST', '/api/flights', { date: '2026-12-01 10:00', from: 'LIS', to: 'MAD', flight_number: 'VJ123', airline: 'Royal Air Cambodge' })).json();
+  assert.strictEqual(f.airline, 'VietJet Air');
+  const g = await (await call('PUT', `/api/flights/${f.id}`, { flight_number: 'PC 77', airline: 'Air Fiji' })).json();
+  assert.strictEqual(g.airline, 'Pegasus Airlines');
+  const k = await (await call('PUT', `/api/flights/${f.id}`, { flight_number: 'KL77', airline: 'KLM' })).json();
+  assert.strictEqual(k.airline, 'KLM');  // a code not in the list keeps what it has
+  assert.strictEqual((await call('DELETE', `/api/flights/${f.id}`)).status, 200);
+});
+
 test('ground trips: added, updated in place when posted again, edited and deleted', async () => {
   const bus = { date: '2026-10-24 13:15:00', mode: 'bus', from: 'Albufeira', to: 'Vila Nova de Milfontes', event_id: 'E1', source: 'flightmail' };
   const a = await (await call('POST', '/api/ground', bus)).json();

@@ -40,6 +40,7 @@ def test_booking_hotel():
     assert (s.place, s.country) == ("Brussels", "Belgium"), s
     assert (s.start, s.end) == (date(2026, 12, 16), date(2026, 12, 17)), s
     assert (s.type, s.price) == ("Hotel", "99€"), s
+    assert s.hotel == stays._name(s.hotel) != "", s
     assert s.link == "https://secure.booking.com/confirmation.en-gb.html?aid=1;auth_key=TESTKEY", s
 
 
@@ -190,6 +191,7 @@ def test_tripcom_hotel():  # a folded subject; its flight mails are left to pars
     s = stays.parse_email(m)
     assert (s.provider, s.code, s.place, s.country) == ("Trip.com", "1600000000000001", "Ghent", "Belgium"), s
     assert (s.start, s.end, s.type, s.price) == (date(2024, 4, 3), date(2024, 4, 4), "Hotel", "20€"), s
+    assert s.hotel == "Test Inn", s
     assert mail("trip.com@trip.com", "Flight Booking Confirmed (PIN: 0000, Booking No.: 10000000001)", "Booking No. 10000000001") is None
 
 
@@ -199,6 +201,7 @@ def test_hotelscom():
              "Check-out\nSunday, March 6, 2022 (Before 11 AM local time)\nTotal price\n$180.00\n")
     assert (s.provider, s.code, s.place, s.start, s.end, s.type, s.price) == (
         "Hotels.com", "9100000000001", "Test Town", date(2022, 3, 4), date(2022, 3, 6), "House", "180 USD"), s
+    assert s.hotel == "Test Villa", s
     s = mail("info@reply.mail.hotels.com", "Your reservation has been canceled - confirmation no: 9100000000001, Test Villa",
              "Test Villa\n1 Test Road, Test Town, 00000, VI\nCheck-in\nFriday, March 4, 2022\n")
     assert (s.kind, s.code, s.place) == ("cancel", "9100000000001", "Test Town"), s
@@ -221,6 +224,20 @@ def test_expedia_cars():
 
 
 
+def test_booking_address_not_a_room_description():
+    s = mail("noreply@booking.com", "Thanks! Your booking is confirmed at Test Bungalow",
+             "Confirmation number: 5000000010\nYour booking in Testtown is confirmed.\nTest Bungalow\n"
+             "The bungalow has 2 rooms, a terrace with garden views, a private bathroom featuring a shower. The unit offers 1 bed.\n"
+             "Test Road 5, Testtown, 59000, Vietnam\nCheck-in\nWednesday 30 December 2026\nCheck-out\nThursday 31 December 2026\n"
+             "Booking number\n5000000010\nTotal price\nVND 200,000\n")
+    assert (s.place, s.country, s.hotel) == ("Testtown", "Vietnam", "Test Bungalow"), s
+
+
+def test_hotel_names():
+    assert stays._name("🛄 Thanks! Your booking is confirmed at Test Hostel") == ""  # the whole subject is no name
+    assert stays._name("🛄 Test Hostel") == "Test Hostel" and stays._name("") == ""
+
+
 def test_booking_apartment():  # "Your apartment in ... is confirmed", not "Your booking in ..."
     s = mail("noreply@booking.com", "Thanks! Your booking is confirmed at Test Studio Apartment",
              "Confirmation number: 5000000009\nYour apartment in Testtown is confirmed.\nTest Studio Apartment\n"
@@ -228,6 +245,7 @@ def test_booking_apartment():  # "Your apartment in ... is confirmed", not "Your
              "Booking number\n5000000009\nTotal price\n€ 200.00\n")
     assert (s.what, s.code, s.place, s.country, s.start, s.end) == ("stay", "5000000009", "Testtown", "Spain",
                                                                     date(2027, 3, 1), date(2027, 3, 5)), s
+    assert s.hotel == "Test Studio Apartment", s
 
 
 def test_edreams_cars():  # CarTrawler for eDreams: the code after "ref.:", not a piece of "boekingsbevestiging"

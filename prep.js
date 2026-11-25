@@ -13,6 +13,8 @@ const CLIMB_KM = 40, SAVED_KM = 30;
 const ALERT_AT = 7 * 60 + 30;  // every morning at 07:30
 const norm = s => (s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const dayAdd = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+// "Mon 11 Jan", as the trip pages write days (the alerts and to-dos read the same)
+const dayName = d => new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 // sources: getters for Cairn's lists; things: things.js; trips(): trips.js's list; climbs(): climbs.js's list
 function create({ trips, flights, airports, stays, groundTrips, climbs, saved = () => [], things, homeAirports, km, sentFile, dismissed, discord, log = console.log }) {
@@ -67,10 +69,13 @@ function create({ trips, flights, airports, stays, groundTrips, climbs, saved = 
       const checkin = f => [...todos].sort((a, b) => rankOf(a) - rankOf(b)).find(td => /check.?in/i.test(td.title) && (
         spellings(f).some(s => (td.title + ' ' + td.notes).toUpperCase().includes(s) && (s.length > 3 || new RegExp(`\\b${s}\\b`).test(td.title))) ||
         [td.start, td.deadline].some(d => d && d <= f.date.slice(0, 10) && d >= dayAdd(f.date.slice(0, 10), -CHECKIN_DAYS))));
+      // an airport's town as the trip's stays spell it ("Phu Quoc" is the Phú Quốc of its hotel)
+      const squash = s => norm(s).replace(/[^\p{L}\p{N}]/gu, '');
+      const spelt = c => (c && beds.find(s => squash(s.place) === squash(c))?.place) || c;
       const flightsOut = fl.map(f => {
         const td = checkin(f);
         return { id: f.id, date: f.date, from: f.from, to: f.to, flight_number: f.flight_number, airline: f.airline,
-          from_city: ap[f.from]?.city, to_city: ap[f.to]?.city, checkin: td ? { title: td.title, status: td.status } : null };
+          from_city: spelt(ap[f.from]?.city), to_city: spelt(ap[f.to]?.city), checkin: td ? { title: td.title, status: td.status } : null };
       });
       // one to-do per journey: flights of one day, or connecting within 24 hours, share it
       let prev = null;
@@ -101,12 +106,12 @@ function create({ trips, flights, airports, stays, groundTrips, climbs, saved = 
         const nights = (Date.parse(g.to) - Date.parse(g.from)) / 864e5 + 1;
         const where = (fl.filter(f => f.date.slice(0, 10) <= g.from && !home.has(f.to)).pop()?.to);
         const town = where ? ap[where]?.city : (t.towns[0]?.name || t.name);
-        add('stay', `prep|stay|${t.id}|${g.from}`, `Book a place to stay in ${town}: ${nights} night${nights > 1 ? 's' : ''} from ${g.from}`, dayAdd(g.from, -30), { from: g.from, to: g.to, town });
+        add('stay', `prep|stay|${t.id}|${g.from}`, `Book a place to stay in ${town}: ${nights} night${nights > 1 ? 's' : ''} from ${dayName(g.from)}`, dayAdd(g.from, -30), { from: g.from, to: g.to, town });
       }
 
       // the way there and back: a trip that starts away from your home airports, or ends away from them
       if (fl.length && !home.has(fl[0].from) && !gt.some(x => x.date <= fl[0].date) && fl[0].date.slice(0, 10) >= today) {
-        add('transport', `prep|there|${t.id}`, `How do you get to ${ap[fl[0].from]?.city || fl[0].from}? Nothing booked before flight ${fl[0].flight_number || ''} on ${fl[0].date.slice(0, 10)}`,
+        add('transport', `prep|there|${t.id}`, `How do you get to ${ap[fl[0].from]?.city || fl[0].from}? Nothing booked before flight ${fl[0].flight_number || ''} on ${dayName(fl[0].date)}`,
           dayAdd(fl[0].date.slice(0, 10), -45), { town: ap[fl[0].from]?.city });
       }
       const last = fl[fl.length - 1];

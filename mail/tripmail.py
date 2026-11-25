@@ -570,7 +570,7 @@ def note_stay(state, s, now):
         del reg[code]
 
 
-STAY_FIELDS = ("code", "what", "provider", "place", "country", "start", "end", "type", "price")
+STAY_FIELDS = ("code", "what", "provider", "place", "country", "start", "end", "type", "price", "hotel")
 
 
 def sync_stays(state, con, dry=False):
