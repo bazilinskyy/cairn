@@ -557,8 +557,11 @@ def open_docs(cfg, dry):
 def note_stay(state, s, now):
     """Keep a booking (or mark it cancelled) in state["stays"]; bookings over for a month are forgotten."""
     reg = state.setdefault("stays", {})
-    if s.kind == "booking":
-        reg[s.code] = {k: v.isoformat() if hasattr(v, "isoformat") else v for k, v in s.__dict__.items() if k != "kind"}
+    if s.kind == "booking":  # what an earlier read (or a hand) filled in stays when this read leaves it empty
+        new = {k: v.isoformat() if hasattr(v, "isoformat") else v for k, v in s.__dict__.items() if k != "kind"}
+        old = reg.get(s.code, {})
+        reg[s.code] = {**old, **{k: v or old.get(k, v) for k, v in new.items()}}
+        reg[s.code].pop("cancelled", None)
     elif s.code in reg:
         reg[s.code]["cancelled"] = True
     elif s.code:  # never booked here (history() sent it to Cairn, or this state forgot it): sync_stays finds it by code
@@ -829,6 +832,9 @@ class Logged:
 
     def been_before(self, *a):  # a question too
         return self.store.been_before(*a)
+
+    def stays(self):  # and Cairn's stays, asked for a cancelled one this state never sent
+        return self.store.stays()
 
     def __getattr__(self, action):
         def call(*a):

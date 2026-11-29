@@ -454,6 +454,16 @@ def test_title_matches_any_airline_prefix():
 
 
 
+def test_a_dry_run_asks_cairn_for_a_cancelled_stays_id():
+    class Con:
+        def stays(self):
+            return [{"code": "HM9", "id": 7}]
+    state = {"stays": {"HM9": {"what": "stay", "provider": "Airbnb", "code": "HM9", "place": "Faro", "start": "2026-11-01",
+                               "end": "2026-11-03", "cancelled": True}}}
+    tripmail.sync_stays(state, tripmail.Logged(Con(), "cairn", True), True)
+    assert "contrail" not in state["stays"]["HM9"]  # a dry run remembers nothing
+
+
 def test_note_stay():
     from stays import Stay
     from datetime import date
@@ -468,6 +478,10 @@ def test_note_stay():
     assert "" not in state["stays"]
     tripmail.note_stay(state, Stay("booking", "stay", "Airbnb", "HM3", "Faro", "", date(2026, 9, 1), date(2026, 9, 2)), now)
     assert "HM3" not in state["stays"]  # over for more than a month
+    tripmail.note_stay(state, Stay("booking", "stay", "Airbnb", "HM1", "Faro", "", date(2026, 11, 1), date(2026, 11, 3),
+                                   price="99€"), now)  # read again, the country no longer found
+    assert state["stays"]["HM1"]["country"] == "Portugal" and state["stays"]["HM1"]["price"] == "99€"
+    assert "cancelled" not in state["stays"]["HM1"]  # booked again
 
 
 
