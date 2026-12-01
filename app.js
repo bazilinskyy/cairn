@@ -389,8 +389,9 @@ async function init() {
 // --- Express ---
 
 const app = express();
-// Who may ask. Cairn has no login: it listens on this computer only (config.host), and answers only requests for its
-// own names (not for a site whose name was pointed at 127.0.0.1 to read your data: DNS rebinding); config.hosts adds
+// Who may ask. Cairn listens on this computer only (config.host), or, with a password in secret, on the network too
+// (config.host "0.0.0.0": a Cloudflare tunnel, auth.js; this computer itself needs no password). It answers only
+// requests for its own names (not for a site whose name was pointed at 127.0.0.1 to read your data: DNS rebinding); config.hosts adds
 // names (a reverse proxy's). Another site's page in your browser may not change anything nor read through Cairn (CSRF):
 // only following a link to Cairn from elsewhere is let through (a Strava sign-in coming back). Nor may another site
 // show Cairn in a frame (clicks made for you there). Other sites are told only Cairn's address, not its pages: the
@@ -407,6 +408,9 @@ app.use((req, res, next) => {
   res.set({ 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'", 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
   next();
 });
+const login = require('./auth').create({ password: secret.password, days: config.login_days || 30, log: m => console.log(m) });
+app.use('/login', express.urlencoded({ extended: false, limit: '10kb' }));
+app.use(login.middleware);
 app.use(express.json({ limit: '10mb' }));
 // the bigger answers (the trains' tracks are megabytes) gzipped for a browser that takes it: a tenth as much through
 // the ssh tunnel or to a phone
@@ -2778,6 +2782,11 @@ function spellAirports(codes) {
 
 init().then(() => {
   spellAirports(new Set(flights.flatMap(f => [f.from, f.to])));
+  // on the network only behind a password: without one, this computer only
+  if (!login.on && !['127.0.0.1', '::1', 'localhost'].includes(config.host || '127.0.0.1')) {
+    console.warn(`[warn] config.host ${config.host} but no "password" in secret: listening on 127.0.0.1 only`);
+    config.host = '127.0.0.1';
+  }
   const server = app.listen(config.port, config.host, () => {
     console.log(`Cairn running at http://${config.host}:${config.port}`);
     lookUpTrips();

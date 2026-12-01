@@ -5,7 +5,7 @@ On ov-chipkaart.nl, Mijn OV-chip > your card > Reishistorie: choose the period (
 as CSV; do so for each card. Then:
 
   python imports/ovchipkaart.py ~/Downloads/reizen*.csv
-  python imports/ovchipkaart.py ~/Downloads/reizen*.csv --cairn http://127.0.0.1:3000 --dry-run
+  python imports/ovchipkaart.py ~/Downloads/reizen*.csv --dry-run
 
 Each check-out is a journey from where you checked in to where you checked out. The journeys are counted per route
 and year, so a daily commute is one line ("Leiden -> Haarlem, 2024, x180"), not 180: each becomes a trip of that
@@ -55,10 +55,22 @@ def legs(paths):
             for (year, a, b, mode), n in sorted(Counter(journeys(paths)).items())]
 
 
+def cairn_port():
+    """The port in the repo's config (else default.config's)."""
+    for name in ("config", "default.config"):
+        try:
+            port = json.loads((Path(__file__).resolve().parent.parent / name).read_text()).get("port")
+        except (OSError, ValueError):
+            continue
+        if port:
+            return port
+    return 3000
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", nargs="+", help="Reishistorie CSV files")
-    ap.add_argument("--cairn", default="http://127.0.0.1:3000", help="Cairn's address (on the Mac that runs it)")
+    ap.add_argument("--cairn", default=f"http://127.0.0.1:{cairn_port()}", help="Cairn's address (on the Mac that runs it)")
     ap.add_argument("--dry-run", action="store_true", help="list the routes, send nothing")
     args = ap.parse_args(argv)
     found = legs(args.paths)

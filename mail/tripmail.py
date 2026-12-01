@@ -79,6 +79,8 @@ def load_config():
     sect = lambda f: {**f.get("flightmail", {}), **f.get("tripmail", {})}  # the section by either name
     cfg = {**sect(read("default.config")), **sect(read("config"))}
     cfg["airports_file"] = read("config").get("airports_file") or read("default.config").get("airports_file", "data/airports.dat")
+    if not (sect(read("config")).get("cairn_url") or sect(read("config")).get("contrail_url")):  # Cairn on its own port
+        cfg["cairn_url"] = f"http://127.0.0.1:{read('config').get('port') or read('default.config').get('port', 3000)}"
     return cfg, sect(read("secret"))
 
 

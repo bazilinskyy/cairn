@@ -329,9 +329,10 @@ cp default.secret secret
 
 | Key | Default | Meaning |
 |---|---|---|
-| `host` | `127.0.0.1` | address the server listens on: `127.0.0.1` is this machine only, `0.0.0.0` opens it to the network |
+| `host` | `127.0.0.1` | address the server listens on: `127.0.0.1` is this machine only, `0.0.0.0` opens it to the network, and only with a `password` in `secret` (without one Cairn stays on `127.0.0.1`; see [From anywhere](#from-anywhere-a-password-and-a-tunnel)) |
 | `hosts` | none | more names Cairn answers to besides `localhost`, `127.0.0.1` and `[::1]` (a reverse proxy's, for example); any other name is refused, so a website whose name points at this machine cannot read your data through your browser |
-| `port` | `3000` | port the server listens on |
+| `port` | `3000` | port the server listens on (tripmail and the imports follow it) |
+| `login_days` | `30` | how long a login from another machine lasts after the last visit (see [From anywhere](#from-anywhere-a-password-and-a-tunnel)) |
 | `data_dir` | `data` | folder for runtime data (gitignored) |
 | `flights_file` | `data/flights.json` | the flight list |
 | `airports_file` | `data/airports.dat` | OpenFlights airport database, downloaded on first run |
@@ -353,6 +354,7 @@ cp default.secret secret
 | `tripit_client_key`, `tripit_client_secret` | TripIt OAuth app (optional) |
 | `strava_client_id`, `strava_client_secret` | Strava API app, for your activities on the map (optional, see [The map](#the-map)) |
 | `lastfm_api_key`, `lastfm_user` | a Last.fm API key and your user name, for the music on trips and towns (optional, see [Music](#music)) |
+| `password` | the password Cairn asks for from any other machine (optional; see [From anywhere](#from-anywhere-a-password-and-a-tunnel)) |
 | `tripmail` | tripmail's Gmail app password and Discord webhook (see [tripmail settings](#settings)) |
 
 ### 3. AeroDataBox key (optional, recommended)
@@ -394,6 +396,15 @@ ssh -N -L 3000:localhost:3000 mini
 ```
 
 then browse to [http://localhost:3000](http://localhost:3000). Stop the tunnel with Ctrl-C.
+
+### From anywhere: a password and a tunnel
+
+To open Cairn from a phone or a laptop away from home, give it a password and put it behind a tunnel (here a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/), but any HTTPS reverse proxy does):
+
+1. In `secret`: `"password": "…"`. In `config`: `"host": "0.0.0.0"` and the tunnel's name in `"hosts"` (for example `["cairn.example.com"]`; add the Mac's own address there too to open it by address on your network). Restart Cairn.
+2. Point the tunnel at `http://<that Mac's address>:<port>`. If `cloudflared` runs on the same Mac, `http://127.0.0.1:<port>` would skip the password (see below): give it the Mac's network address instead.
+
+Every request from another machine then needs the password: a page opens the login first, and a login lasts `login_days` (30) after the last visit, in a cookie for that name only (HttpOnly, SameSite=Lax, Secure over HTTPS). Changing the password ends every login. Five wrong passwords from one address (or 30 in all) within 15 minutes block further tries for 15 minutes, and 20 wrong in all within a day lock every login from elsewhere until they are a day old, Cairn restarts, or the Mac itself unlocks it (`curl -X POST localhost:<port>/login/unlock`), so even a short password is not guessed in days; `cairn.log` records each login and wrong password with the address. Requests from the Mac itself (`127.0.0.1`: tripmail, the imports, an ssh tunnel) need no password, as before. `/logout` ends the login on that browser.
 
 ## tripmail
 
@@ -506,7 +517,7 @@ In the `"tripmail"` sections of `config` and `secret`:
 | `passenger_names` | config | your name(s) as on tickets, e.g. `["Jan Testers"]` |
 | `calendar_account`, `calendar_title` | config | the calendar to write to, as macOS Calendar names them (default `Google` / `Travel`); `mail/tripmail.py calendars` lists them |
 | `lookback_days` | config | how far the first run looks back (default 365) |
-| `cairn_url` (the older `contrail_url` works too) | config | Cairn's address (default `http://127.0.0.1:3000`) |
+| `cairn_url` (the older `contrail_url` works too) | config | Cairn's address (default `http://127.0.0.1:` and Cairn's `port`) |
 | `lookup_monthly_limit` | config | maximum AeroDataBox lookups per month (default 100) |
 | `home_timezone` | config | time zone for stations that match no known town (default `Europe/Amsterdam`) |
 | `things_project` | config | Things project for check-in and trip to-dos (default `✈️ Travel`) |
