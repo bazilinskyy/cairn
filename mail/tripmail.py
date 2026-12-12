@@ -927,6 +927,8 @@ def run(args, cfg, sec):
             docs.run(work, airports, now(), cfg.get("home_airports", ["AMS", "EIN", "RTM"]))
             if extras and cfg.get("trip_todos", True):
                 trip_todos(work, docs.created, Logged(extras[0], "things", args.dry_run), now())
+            if cfg.get("trip_plugs", True):
+                docs.plugs(work, airports, now(), cfg.get("home_airports", ["AMS", "EIN", "RTM"]))
             if cfg.get("trip_prices", True):
                 docs.prices(work, now())
             if cfg.get("trip_suggestions", True):

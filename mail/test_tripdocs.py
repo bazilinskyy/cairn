@@ -740,6 +740,42 @@ def test_booking_codes_that_come_later():
     assert rows_[1][3] == "Booking code: QWE123, VW-12345678" and rows_[1][2] == "57.60€" and not any(any(r) for r in rows_[2:]), rows_
 
 
+def test_power_plugs_line():
+    import plugs
+    asia = plugs.line(["Thailand", "Laos", "Viet Nam", "Hong Kong"])
+    assert asia.startswith("Power plugs: Your NL plug fits in Laos. Only the thin two-pin one")
+    assert "fits in Thailand and Vietnam." in asia and "Hong Kong needs an adapter: type G" in asia
+    assert plugs.line(["España", "Netherlands"]) == "Power plugs: Your NL plug fits in Spain, no adapter needed."
+    assert "Japan: 100 V" in plugs.line(["Japan"]) and "type A (US, two flat pins)." in plugs.line(["Japan"])
+    assert plugs.line(["Netherlands"]) == plugs.line(["Atlantis", ""]) == ""
+
+
+def test_power_plugs_under_information_kept_up_to_date():
+    doc, chars = flat_doc([("p", "Information", "HEADING_1"), ("p", "Visa on arrival"), ("p", "Plan", "HEADING_1"),
+                           ("t", [PLAN, ["Faro", "12–13.11.26", "", "", ""]])])
+    line = "Power plugs: Your NL plug fits in Portugal, no adapter needed."
+    out = applied(chars, tripdocs.plug_requests(doc, line))
+    assert out.startswith("|Information\n" + line + "\nVisa on arrival\nPlan\n")  # above what you wrote
+    doc2, chars2 = flat_doc([("p", "Information", "HEADING_1"), ("p", line), ("p", "Visa on arrival")])
+    assert tripdocs.plug_requests(doc2, line) == []
+    out = applied(chars2, tripdocs.plug_requests(doc2, "Power plugs: Japan needs an adapter."))
+    assert out == "|Information\nPower plugs: Japan needs an adapter.\nVisa on arrival\n"
+    assert tripdocs.plug_requests(flat_doc([("p", "Plan", "HEADING_1")])[0], line) == []  # no Information heading
+
+
+def test_countries_of_a_trip_leave_out_connections():
+    ap = {**AIRPORTS, "CAN": Airport("Baiyun", "Guangzhou", "Asia/Shanghai", "China"),
+          "BKK": Airport("Suvarnabhumi", "Bangkok", "Asia/Bangkok", "Thailand")}
+    seen = {"CZ1@2026-12-15": {"dep": "AMS", "arr": "CAN", "dep_local": "2026-12-15T21:40:00", "arr_local": "2026-12-16T15:00:00"},
+            "CZ2@2026-12-16": {"dep": "CAN", "arr": "BKK", "dep_local": "2026-12-16T17:00:00", "arr_local": "2026-12-16T19:00:00"},
+            "CZ3@2026-12-30": {"dep": "BKK", "arr": "AMS", "dep_local": "2026-12-30T10:00:00", "arr_local": "2026-12-30T18:00:00"}}
+    done = {f"leg:{k}": {"doc": "d1", "spec": {"what": "leg"}} for k in seen}
+    done["stay:1"] = {"doc": "d1", "spec": {"what": "stay", "country": "Laos"}}
+    done["stay:2"] = {"doc": "d2", "spec": {"what": "stay", "country": "Japan"}}
+    state = {"seen": seen, "docs": {"done": done}}
+    assert tripdocs.trip_countries(state, ap, "d1", ["AMS"]) == {"Thailand", "Laos"}  # not China: a connection
+
+
 if __name__ == "__main__":
     tests = [f for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for t in tests:

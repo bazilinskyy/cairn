@@ -806,6 +806,27 @@ class TripDocs:
             if not self.dry:
                 reg[f["id"]] = self.g.modified(f["id"]) if requests else modified
 
+    def plugs(self, state, airports, now, home=()):
+        """The "Power plugs" line in the docs of trips not over yet, when the trip's countries call for another one
+        than last written (state["docs"]["plugs"]: doc id -> line), so a line you deleted stays away until they change."""
+        import plugs
+        reg = state.setdefault("docs", {}).setdefault("plugs", {})
+        for f in self.g.docs_in(self.folder):
+            self.names[f["id"]] = f["name"]
+            text = plugs.line(trip_countries(state, airports, f["id"], home))
+            if not text or reg.get(f["id"]) == text:
+                continue
+            doc = self.g.get(f["id"])
+            days = span(doc)
+            requests = plug_requests(doc, text) if days and days[1] >= now.date() else []  # past trips left alone
+            doc_id = f["id"]
+            if requests:
+                self.log(f"{'would write' if self.dry else 'write'} {text!r} in doc {f['name']!r}")
+                if not self.dry:
+                    self.g.batch(doc_id, requests)
+            if not self.dry:
+                reg[doc_id] = text
+
     def suggest(self, state, now, ask, history=None, limit=3):
         """Suggestions in the docs of trips not over yet that changed since the last look, but not in the last half
         hour (the user may still be typing; tripmail's own edits of this run wait an hour too). At most limit
@@ -967,8 +988,47 @@ def fetch_rates():
 
 
 def without_euros(text):
-    """A doc's text without the lines tripmail writes for prices: they change nothing about the trip."""
-    return re.sub(r"(?m)^.*\bTotal: [\d.]+€.*$", "", EURO_RX.sub("", text))
+    """A doc's text without the lines tripmail writes for prices and power plugs: they change nothing about the trip."""
+    return re.sub(r"(?m)^.*\bTotal: [\d.]+€.*$", "", EURO_RX.sub("", re.sub(r"(?m)^Power plugs:.*$", "", text)))
+
+
+# --- power plugs: a line under the Information heading, for the countries of the trip (plugs.py) ---
+
+def trip_countries(state, airports, doc_id, home=()):
+    """The countries a doc's trip stays in: its stays' and rental cars' countries, and the country of each flight's
+    arrival where the next flight leaves 12 hours or more later (or none does), so a connection's airport is left out."""
+    import plan
+    done = state.get("docs", {}).get("done", {})
+    out = {d["spec"].get("country") for d in done.values() if d["doc"] == doc_id and d["spec"]["what"] in ("stay", "car")}
+    legs = sorted((state.get("seen", {})[k[4:]] for k, d in done.items()
+                   if d["doc"] == doc_id and k.startswith("leg:") and k[4:] in state.get("seen", {})), key=lambda r: r["dep_local"])
+    for r, nxt in zip(legs, legs[1:] + [None]):
+        if r["arr"] in airports and r["arr"] not in home and (
+                nxt is None or datetime.fromisoformat(nxt["dep_local"]) - datetime.fromisoformat(r["arr_local"]) >= plan.STAY):
+            out.add(airports[r["arr"]].country)
+    return {c for c in out if c}
+
+
+def plug_requests(doc, text):
+    """Requests that keep tripmail's "Power plugs: ..." line: rewritten where it is, else put at the top of the
+    Information section (above what you wrote there); none when it is right, or the doc has no Information heading."""
+    import plugs
+    body = doc["body"]["content"]
+    own = next((el for el in body if "paragraph" in el and _ptext(el).startswith(plugs.PREFIX)), None)
+    if own:
+        if _ptext(own) == text:
+            return []
+        end = own["endIndex"] - 1
+        return [{"deleteContentRange": {"range": {"startIndex": own["startIndex"], "endIndex": end}}},
+                {"insertText": {"location": {"index": own["startIndex"]}, "text": text}}]
+    head = next((k for k, el in enumerate(body) if "paragraph" in el and _pstyle(el).startswith("HEADING")
+                 and _ptext(el).strip("* ").lower() == "information"), None)
+    if head is None or head + 1 >= len(body) or "paragraph" not in body[head + 1] or _pstyle(body[head + 1]).startswith("HEADING"):
+        return []
+    at = body[head + 1]["startIndex"]
+    return [{"insertText": {"location": {"index": at}, "text": text + "\n"}},
+            {"updateTextStyle": {"range": {"startIndex": at, "endIndex": at + _len(text)}, "textStyle": {"bold": False},
+                                 "fields": "bold"}}]
 
 
 # --- suggestions: things to do and an itinerary by Claude, in a section of the doc that is tripmail's own ---
