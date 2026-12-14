@@ -605,8 +605,9 @@ def booking_price(lines):
     return ""
 
 
-def parse_email(msg, airports, airlines, places=None, home_tz="Europe/Amsterdam"):
-    """places: GeoNames towns (ground.load_cities) for the time zones of train, bus and ferry stations."""
+def parse_email(msg, airports, airlines, places=None, home_tz="Europe/Amsterdam", local_tz=None):
+    """places: GeoNames towns (ground.load_cities) for the time zones of train, bus and ferry stations; local_tz(day,
+    side): the time zone where you stay that night, for a stop with no town in its name (ground.legs)."""
     subject, sender, received, html, plain = message_parts(msg)
     text = html_to_text(html) if html else plain
     lines = text.split("\n")
@@ -624,21 +625,27 @@ def parse_email(msg, airports, airlines, places=None, home_tz="Europe/Amsterdam"
         pnrs, numbers = more[0], list(dict.fromkeys(numbers + more[1]))
     mode = ground.mode_of(sender, html)
     if mode:  # trains, buses, ferries: their own rules, no flights in these emails
-        found = ground.legs(sender, subject, html, lines, received, places or {}, home_tz, mode)
+        found = ground.legs(sender, subject, html, lines, received, places or {}, home_tz, mode, local_tz)
         body = lines
         if not found:  # some operators (Atlânticoline) put the journeys only in a PDF ticket
             pdf = ground.pdf_lines(msg) if pdf is None else pdf
             if pdf:
                 lines = lines + pdf
-                found = ground.legs(sender, subject, html, lines, received, places or {}, home_tz, mode)
+                found = ground.legs(sender, subject, html, lines, received, places or {}, home_tz, mode, local_tz)
         codes = tuple(dict.fromkeys(pnrs + numbers[:1]))
         found = [Leg(l.flight, l.dep, l.arr, l.dep_local, l.arr_local, tuple(dict.fromkeys(list(l.codes) + list(codes))),
                      "", l.day, l.mode, l.dep_tz, l.arr_tz, l.arr_guess) for l in found]
+        passengers = _passengers(body, [])  # not the PDF's lines: its table headers are no names
+        if found and (passengers or any(l.arr_guess for l in found)):
+            # the ticket PDF names every passenger (12Go's email only the lead one) and may give the arrival time
+            pdf = ground.pdf_lines(msg) if pdf is None else pdf
+            passengers += [n for n in ground.pdf_passengers(pdf) if n.lower() not in {p.lower() for p in passengers}]
+            found = ground.pdf_arrivals(found, pdf)
         dates = [d for line in [subject] + lines for _, d in _dates(line, received)]
         price = booking_price(lines)
         if found and not price and lines is body:  # the price only on the PDF ticket
-            price = booking_price(ground.pdf_lines(msg))
-        return Parsed(_kind(subject, lines), found, _passengers(body, []), bool(found), [],  # a PDF's table headers are no names
+            price = booking_price(ground.pdf_lines(msg) if pdf is None else pdf)
+        return Parsed(_kind(subject, lines), found, passengers, bool(found), [],
                       max(dates).date() if dates else None, tuple(dict.fromkeys(list(codes) + [c for l in found for c in l.codes])),
                       price)
     structured = reservations(html) if html else []

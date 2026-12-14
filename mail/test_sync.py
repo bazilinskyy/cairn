@@ -350,6 +350,39 @@ def test_an_e_ticket_brings_the_airlines_code_to_the_booking():
     assert state["legs"][0]["codes"] == ["QWE123", "VW-12345678"]
 
 
+
+def test_the_ticket_after_its_receipt_updates_the_receipts_event():
+    """12Go: the receipt names the stops one way and guesses the arrival; the ticket (same code, same minute) names
+    them another way: one event, updated."""
+    t0 = D(2026, 11, 21, 11, 0)
+    receipt = Leg("", "12 Test Street", "Riverside Hospital", t0, t0.replace(hour=12), ("AAXX0000",), "", None, "bus",
+                  "Europe/Lisbon", "Europe/Lisbon", True)
+    ticket = Leg("", "Testville (12 Test Street)", "Riverside (Riverside Hospital)", t0, t0.replace(hour=17),
+                 ("32000002", "AAXX0000"), "", None, "bus", "Europe/Lisbon", "Europe/Lisbon")
+    cal, con, state = FakeCalendar(), FakeCairn(), {}
+    run(booking(receipt), state, cal, con)
+    run(booking(ticket), state, cal, con)
+    assert len(cal.events) == 1 and cal.events["ev1"][0] == ticket and list(con.flights.values()) == [ticket]
+    assert len(state["legs"]) == 1 and state["legs"][0]["arr_local"] == "2026-11-21T17:00:00"
+    other = replace(ticket, codes=("OTHER1",))  # another booking at the same minute stays apart
+    run(booking(other), state, cal, con)
+    assert state["legs"][0]["codes"] == ["AAXX0000", "32000002"] and len(cal.events) == 1  # not merged into it
+
+
+def test_a_ticket_naming_only_someone_else_updates_a_booking_already_yours():
+    """12Go's ticket names only the lead passenger (another person); the receipt for that code was the owner's."""
+    t0 = D(2026, 11, 21, 9, 30)
+    receipt = Leg("", "Test Hotel", "12 Test Street", t0, t0.replace(hour=10, minute=30), ("AAXX0001",), "", None, "bus",
+                  "Europe/Lisbon", "Europe/Lisbon", True)
+    ticket = replace(receipt, arr_local=t0.replace(hour=13, minute=0), codes=("32000003", "AAXX0001"), arr_guess=False)
+    cal, con, state = FakeCalendar(), FakeCairn(), {}
+    run(booking(ticket, passengers=("Someone Else",)), state, cal, con)
+    assert cal.events == {}  # someone else's booking, never seen as the owner's
+    run(booking(receipt), state, cal, con)
+    run(booking(ticket, passengers=("Someone Else",)), state, cal, con)
+    assert len(cal.events) == 1 and state["legs"][0]["arr_local"] == "2026-11-21T13:00:00"
+
+
 if __name__ == "__main__":
     tests = [f for n, f in sorted(globals().items()) if n.startswith("test_")]
     for t in tests:

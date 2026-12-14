@@ -23,7 +23,7 @@ SENDERS = {  # sender domain part -> mode
     "nsinternational": "train", "ns.nl": "train", "sncf": "train", "bahn": "train", "eurostar": "train",
     "trainline": "train", "thalys": "train", "renfe": "train", "cp.pt": "train", "oebb": "train", "sbb": "train",
     "flixbus": "bus", "flix.com": "bus", "redbus": "bus", "rnetickets": "bus", "rede-expressos": "bus",
-    "alsa": "bus", "blablacar": "bus", "12go": "bus", "nuego": "bus",
+    "alsa": "bus", "blablacar": "bus", "12go": "bus", "nuego": "bus", "lcrc": "train",
     "ferry": "ferry", "directferries": "ferry", "atlanticoline": "ferry", "stenaline": "ferry", "dfds": "ferry",
 }
 CITIES_URL = "https://download.geonames.org/export/dump/cities1000.zip"
@@ -79,6 +79,11 @@ def station_tz(name, cities, home_tz):
     return home_tz
 
 
+def town_tz(name, cities):
+    """station_tz, or "" when the name has no known town (a street, a hospital: 12Go's '12 Test Street')."""
+    return station_tz(name, cities, "")
+
+
 def mode_of(sender, html):
     """train / bus / ferry when this email is a ground booking, else None."""
     for r in reservations(html, tuple(MODES)) if html else []:
@@ -101,6 +106,8 @@ def _clock(value):
 
 
 def _leg(mode, service, dep, arr, t0, t1, cities, home_tz, codes=(), dep_place="", arr_place=""):
+    if t1 is not None and t1 == t0:  # 12Go's first markup block: its arrival time is the departure's
+        t1 = None
     guess = t1 is None and t0 is not None
     if guess:
         t1 = t0 + timedelta(hours=1)
@@ -213,6 +220,87 @@ def _redbus(lines, cities, home_tz):
                  cities, home_tz)]
 
 
+def _twelvego(lines, cities, home_tz):
+    """12Go's receipt (the ticket, with markup, follows later): 'Booking number:' and the code, 'Route: A-B',
+    'Departure: 07:30 PM, 05 Jan 2027'. No arrival time."""
+    code = route = t0 = None
+    for i, line in enumerate(lines):
+        line = line.strip()
+        m = re.match(r"(?i)^booking number:\s*(\w*)$", line)
+        if m and not code:
+            code = m.group(1) or (lines[i + 1].strip() if i + 1 < len(lines) else "")
+        m = re.match(r"(?i)^route:\s*(.+)$", line)
+        if m and not route:
+            r = m.group(1).strip()
+            route = r.split(" - ", 1) if " - " in r else r.split("-", 1)
+        m = re.match(r"(?i)^departure:\s*(\d{1,2}):(\d{2})\s*([AP]M),?\s*(\d{1,2} \w{3} \d{4})$", line)
+        if m and not t0:
+            h, mi, ap, day = m.groups()
+            try:
+                t0 = datetime.strptime(day, "%d %b %Y").replace(hour=int(h) % 12 + (12 if ap.upper() == "PM" else 0), minute=int(mi))
+            except ValueError:
+                pass
+    if not route or len(route) != 2 or not t0:
+        return []
+    return [_leg("bus", "", route[0].strip(), route[1].strip(), t0, None, cities, home_tz, (code,) if code else ())]
+
+
+def _lcr(lines, cities, home_tz):
+    """Laos-China Railway's ticket email: 'Start at 14:05 on 03/01/2027, Vientiane Station-Luang Prabang Station,
+    train code D88' per train (its words broken over lines), the 'order number' once. No arrival time."""
+    text = re.sub(r"\s+", " ", " ".join(lines))
+    code = re.search(r"(?i)order number\s*(\w+)", text)
+    out = []
+    for m in re.finditer(r"(?i)start at\s*(\d{1,2}):(\d{2})\s*on\s*(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{4})\s*,\s*"
+                         r"(.+?)\s*-\s*(.+?)\s*,\s*train code\s*(\w+)", text):
+        h, mi, d, mo, y = map(int, m.groups()[:5])
+        out.append(_leg("train", m.group(8), m.group(6), m.group(7), datetime(y, mo, d, h, mi), None, cities, home_tz,
+                        (code.group(1),) if code else ()))
+    return out
+
+
+PDF_DAY = r"(\d{1,2} \w{3} \d{4})"
+
+
+def pdf_arrivals(legs, pdf):
+    """The legs, an arrival that was a guess taken from the ticket PDF where it gives one (12Go: 'Date: 05 Jan 2027
+    07:30 (7:30 AM)' or 'Date: 05 Jan 2027 (Pick-up time 07:30)', then 'Estimated Arrival 05 Jan 2027 11:00')."""
+    from dataclasses import replace
+    times, t0 = {}, None
+    for line in pdf or []:
+        m = re.match(rf"(?i)^date:\s*{PDF_DAY}\s*(?:(\d{{1,2}}):(\d{{2}})|\(pick-up time (\d{{1,2}}):(\d{{2}})\))", line.strip())
+        if m:
+            day, h, mi = m.group(1), m.group(2) or m.group(4), m.group(3) or m.group(5)
+            try:
+                t0 = datetime.strptime(day, "%d %b %Y").replace(hour=int(h), minute=int(mi))
+            except ValueError:
+                t0 = None
+            continue
+        m = re.match(rf"(?i)^estimated arrival:?\s*{PDF_DAY}\s+(\d{{1,2}}):(\d{{2}})", line.strip())
+        if m and t0:
+            try:
+                times[t0] = datetime.strptime(m.group(1), "%d %b %Y").replace(hour=int(m.group(2)), minute=int(m.group(3)))
+            except ValueError:
+                pass
+            t0 = None
+    return [replace(l, arr_local=times[l.dep_local], arr_guess=False)
+            if l.arr_guess and l.dep_local in times and times[l.dep_local] > l.dep_local else l for l in legs]
+
+
+def pdf_passengers(pdf):
+    """The names under a ticket PDF's 'PASSENGERS' heading (12Go: 'Jan Testers (01 Jan 1990, Passport …)'), where
+    the email itself names only the lead passenger."""
+    out = []
+    for i, line in enumerate(pdf or []):
+        if re.match(r"(?i)^passengers\b", line.strip()):
+            for n in pdf[i + 1:i + 12]:
+                m = re.match(r"^([^\W\d_][^\W\d_'’-]*(?:[\s'’-]+[^\W\d_]+){1,3})\s*\(", n.strip())
+                if not m:
+                    break
+                out.append(m.group(1))
+    return list(dict.fromkeys(out))
+
+
 def _rne(lines, cities, home_tz):
     """Rede Expressos: 'Departure: HH:MM, YYYY-MM-DD' and 'Arrival: …', each followed by the place."""
     found, code = {}, ""
@@ -291,14 +379,24 @@ def pdf_lines(msg):
     return out
 
 
-def legs(sender, subject, html, lines, year_hint, cities, home_tz, mode):
-    """Legs of a ground booking, each journey once (some emails repeat their markup)."""
-    seen, out = set(), []
+def legs(sender, subject, html, lines, year_hint, cities, home_tz, mode, local_tz=None):
+    """Legs of a ground booking, each journey once (some emails repeat their markup; the copy with an arrival time
+    wins). local_tz(day, side): the time zone where you stay around that day ("dep": the night before, "arr": the
+    night after), for a stop with no known town in its name (else it would get home_tz)."""
+    out = {}
     for leg in _legs(sender, subject, html, lines, year_hint, cities, home_tz, mode):
-        if (leg.key, leg.dep_local) not in seen:
-            seen.add((leg.key, leg.dep_local))
-            out.append(leg)
-    return out
+        k = (leg.key, leg.dep_local)
+        if k not in out or (out[k].arr_guess and not leg.arr_guess):
+            out[k] = leg
+    if local_tz:
+        fixed = {}
+        for k, leg in out.items():
+            day0, day1 = (t.date() if t else None for t in (leg.dep_local, leg.arr_local))
+            dep = leg.dep_tz if leg.dep_tz != home_tz or town_tz(leg.dep, cities) or not day0 else local_tz(day0, "dep") or leg.dep_tz
+            arr = leg.arr_tz if leg.arr_tz != home_tz or town_tz(leg.arr, cities) or not day1 else local_tz(day1, "arr") or leg.arr_tz
+            fixed[k] = replace(leg, dep_tz=dep, arr_tz=arr)
+        out = fixed
+    return list(out.values())
 
 
 def _legs(sender, subject, html, lines, year_hint, cities, home_tz, mode):
@@ -315,4 +413,8 @@ def _legs(sender, subject, html, lines, year_hint, cities, home_tz, mode):
         return _rne(lines, cities, home_tz)
     if "atlanticoline" in s:
         return _atlanticoline(lines, cities, home_tz)
+    if "12go" in s:
+        return _twelvego(lines, cities, home_tz)
+    if "lcrc" in s:
+        return _lcr(lines, cities, home_tz)
     return []

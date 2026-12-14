@@ -26,6 +26,8 @@ tables and wording are the airline's own.
 | `ns_train.eml` (also) | NS International | outward and return train, used for train tests too |
 | `sncf_ground.eml` | SNCF Connect order | journey only (origin, destination, departure time), no arrival time |
 | `redbus_ground.eml` | redBus ticket | 12-hour times (`09:45 PM`), boarding and dropping points |
+| `twelvego_receipt.eml` | 12Go payment receipt | written by hand in the same layout; route and departure only, the stops no town names, no arrival time (the ticket comes later) |
+| `lcr_train.eml` | Laos-China Railway ticket email | written by hand in the same layout; its words broken over lines, no arrival time |
 | `flix_bus.eml` | FlixBus confirmation | written by hand in the same layout; schema.org `BusReservation` |
 | `flix_cancel.eml` | FlixBus cancellation | written by hand; only the booking number |
 | `twelvego_bus.eml` | 12Go confirmation | written by hand; `BusReservation` with a wrong time-zone offset and stop names with "departure time" in them |

@@ -1,0 +1,25 @@
+From: 12Go <32000001@b.12go.asia>
+To: jan.testers@example.com
+Subject: Receipt  (AAXX0000)
+Date: Sat, 12 Dec 2026 13:03:07 +0000
+Content-Type: text/html; charset="utf-8"
+MIME-Version: 1.0
+
+<html><body><table><tr><td>Booking &#8470;</td></tr><tr><td>AAXX0000</td></tr></table>
+<p>Dear Jan Testers,</p>
+<p>We received your payment and will purchase the tickets with the operating company. Tickets are typically sent according to the time under the booking number below.</p>
+<p>Once the tickets are secured, we will email you the ticket/voucher and boarding instructions.</p>
+<p>Here is your payment receipt:</p>
+<h3>Booking information</h3>
+<div>Name: Jan Testers</div>
+<div>Booking number:</div><div>AAXX0000</div>
+<div>Route: 12 Test Street-Riverside Hospital</div>
+<div>Departure: 07:30 PM, 05 Jan 2027</div>
+<div>Operator: Example Travel</div>
+<h3>Payment</h3>
+<div>Status: PAID</div>
+<div>Total amount: 20.00 EUR</div>
+<table><tr><td>Description</td><td>Unit</td><td>Amount</td></tr>
+<tr><td>AAXX0000 05 Jan 19:30 12 Test Street-Riverside Hospital</td></tr>
+<tr><td>Tickets</td><td>1</td><td>SGD 28.00</td></tr></table>
+</body></html>

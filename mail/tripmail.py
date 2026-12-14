@@ -575,6 +575,23 @@ def note_stay(state, s, now):
         del reg[code]
 
 
+def stay_zone(state, places):
+    """zone(day, side): the time zone of the town you stay in (state["stays"]): for a departure ("dep") the stay that
+    ends that day, for an arrival ("arr") the one that starts that day, else one that day falls in; "" when none.
+    For a bus stop with no town in its name ('12 Test Street': ground.legs)."""
+    def zone(day, side):
+        d = day.isoformat()
+        rows = [r for r in state.get("stays", {}).values() if r.get("what") == "stay" and not r.get("cancelled")
+                and r.get("start") and r.get("end")]
+        edge = [r for r in rows if r["end" if side == "dep" else "start"] == d]
+        for r in edge + [r for r in rows if r["start"] <= d < r["end"]]:
+            tz = ground.town_tz(r.get("place") or "", places)
+            if tz:
+                return tz
+        return ""
+    return zone
+
+
 STAY_FIELDS = ("code", "what", "provider", "place", "country", "start", "end", "type", "price", "hotel")
 
 
@@ -884,7 +901,8 @@ def run(args, cfg, sec):
             log(f"uid {uid} {s.what} {s.kind}: {s.provider} {s.place} {s.start}..{s.end} {s.type} {s.price}")
             note_stay(work, s, now())
         if msg is not None and not s:
-            parsed = parse_email(msg, airports, airlines, places, cfg.get("home_timezone", "Europe/Amsterdam"))
+            parsed = parse_email(msg, airports, airlines, places, cfg.get("home_timezone", "Europe/Amsterdam"),
+                                 stay_zone(work, places))
             if parsed.kind != "other" or parsed.legs:
                 name, addr = parseaddr(msg.get("From", ""))
                 sender = str(make_header(decode_header(name))) if name else addr.rsplit("@", 1)[-1]

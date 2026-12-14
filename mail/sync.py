@@ -58,8 +58,12 @@ def apply(parsed, sender, subject, received, state, cal, con, names, now, airpor
     legs = state.setdefault("legs", [])
     seen = state.setdefault("seen", {})  # every future flight the owner is on, also ones tripmail did not create
     ground = state.setdefault("ground", {})  # the same for trains, buses and ferries (for busy blocks)
-    if parsed.kind == "other" or not is_passenger(parsed.passengers, names):
+    if parsed.kind == "other":
         return []
+    if not is_passenger(parsed.passengers, names):  # a booking already taken as the owner's stays theirs (12Go's
+        codes = set(parsed.codes) | {c for l in parsed.legs for c in l.codes}  # ticket names only the lead passenger)
+        if not codes or not any(codes & set(e.get("codes") or []) for e in legs):
+            return []
     alerts = []
     where = f"{sender} | {subject} | {received.isoformat()}"
     in_email = {(l.key, l.when.isoformat()) for l in parsed.legs if l.when}
@@ -71,6 +75,9 @@ def apply(parsed, sender, subject, received, state, cal, con, names, now, airpor
         day = leg.when.isoformat() if leg.when else None
         fallback = None
         for e in legs:
+            if (leg.mode != "flight" and leg.codes and set(leg.codes) & set(e["codes"]) and leg.dep_local
+                    and e["dep_local"] == leg.dep_local.isoformat() and e["flight"].split(":")[0] == leg.key.split(":")[0]):
+                return e  # the ticket after its receipt (12Go): same booking and minute, the stops named another way
             if e["flight"] != leg.key:
                 continue
             same_day = day is not None and e["dep_local"][:10] == day

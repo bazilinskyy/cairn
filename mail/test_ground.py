@@ -17,7 +17,8 @@ CITIES = [("Breda", "", 180000, "Europe/Amsterdam"), ("Brussels", "Bruxelles,Bru
           ("Madurai", "", 909908, "Asia/Kolkata"), ("Chennai", "Madras", 4681087, "Asia/Kolkata"),
           ("Lisbon", "Lisboa", 517802, "Europe/Lisbon"), ("Porto", "", 249633, "Europe/Lisbon"),
           ("Beja", "", 21000, "Europe/Lisbon"), ("Évora", "Evora", 56000, "Europe/Lisbon"),
-          ("Kuala Lumpur", "", 1453975, "Asia/Kuala_Lumpur"), ("Porto", "", 800, "America/Sao_Paulo")]
+          ("Kuala Lumpur", "", 1453975, "Asia/Kuala_Lumpur"), ("Vientiane", "", 196731, "Asia/Vientiane"),
+          ("Luang Prabang", "", 47378, "Asia/Vientiane"), ("Porto", "", 800, "America/Sao_Paulo")]
 
 
 def cities(tmp=HERE / ".test_cities.txt"):
@@ -102,6 +103,46 @@ def test_repeated_markup_counts_once():
     assert len(found) == 1
 
 
+def test_twelvego_markup_with_its_departure_as_arrival():
+    """12Go's first markup block gives the departure time as the arrival: the second block's arrival wins."""
+    msg = test_parse.fixture("twelvego_bus")
+    html = msg.get_payload(decode=True).decode()
+    block = html[html.index("<script"):html.index("</script>") + 9]
+    wrong = block.replace('"arrivalTime": "2026-12-05T19:00:00+07:00"', '"arrivalTime": "2026-12-05T18:00:00+07:00"')
+    assert wrong != block
+    both = html.replace(block, wrong + block)
+    found = ground.legs("x@b.12go.asia", "", both, parse.html_to_text(both).split("\n"), D(2026, 10, 20), cities(),
+                        "Europe/Amsterdam", "bus")
+    assert [(l.arr_local, l.arr_guess) for l in found] == [(D(2026, 12, 5, 19, 0), False)]
+
+
+def test_twelvego_receipt():
+    """The receipt: route and departure; the stops are no towns, so the time zone of where you stay."""
+    p = parsed("twelvego_receipt")
+    assert legs(p) == [("bus", "", "12 Test Street", "Riverside Hospital", D(2027, 1, 5, 19, 30), D(2027, 1, 5, 20, 30))]
+    assert p.legs[0].arr_guess and p.legs[0].codes[0] == "AAXX0000" and p.kind == "booking"
+    assert p.legs[0].dep_tz == "Europe/Amsterdam"  # without stays: home
+    asked = []
+    zone = lambda day, side: asked.append((day, side)) or "Asia/Ho_Chi_Minh"
+    p = parse.parse_email(test_parse.fixture("twelvego_receipt"), test_parse.airports(), test_parse.airlines(), cities(),
+                          "Europe/Amsterdam", zone)
+    assert (p.legs[0].dep_tz, p.legs[0].arr_tz) == ("Asia/Ho_Chi_Minh", "Asia/Ho_Chi_Minh")
+    assert asked == [(D(2027, 1, 5).date(), "dep"), (D(2027, 1, 5).date(), "arr")]
+
+
+def test_a_town_in_the_name_beats_the_stay():
+    p = parse.parse_email(test_parse.fixture("lcr_train"), test_parse.airports(), test_parse.airlines(), cities(),
+                          "Europe/Amsterdam", lambda day, side: "Asia/Tokyo")
+    assert (p.legs[0].dep_tz, p.legs[0].arr_tz) == ("Asia/Vientiane", "Asia/Vientiane")
+
+
+def test_laos_china_railway():
+    p = parsed("lcr_train")
+    assert legs(p) == [("train", "D88", "Vientiane Station", "Luang Prabang Station", D(2027, 1, 3, 14, 5), D(2027, 1, 3, 15, 5))]
+    assert p.legs[0].arr_guess and p.legs[0].codes[0] == "GW00000000" and p.kind == "booking"
+    assert p.legs[0].dep_tz == "Asia/Vientiane"
+
+
 def test_rede_expressos():
     p = parsed("rne_bus")
     assert legs(p) == [("bus", "", "Lisboa (Sete Rios)", "Beja", D(2026, 11, 28, 8, 0), D(2026, 11, 28, 12, 45))]
@@ -129,6 +170,28 @@ def test_atlanticoline_ferry_from_its_pdf():
     assert legs(p) == [("ferry", "", "Santa Cruz das Flores", "Vila Nova do Corvo", D(2026, 11, 14, 10, 0), D(2026, 11, 14, 10, 40)),
                        ("ferry", "", "Vila Nova do Corvo", "Santa Cruz das Flores", D(2026, 11, 14, 16, 0), D(2026, 11, 14, 16, 40))]
     assert {(l.dep_tz, l.arr_tz, l.codes) for l in p.legs} == {("Atlantic/Azores", "Atlantic/Azores", ("123456",))}
+
+
+TWELVEGO_PDF = ["ITINERARY: Test Hotel - 12 Test Street, Test Travel", "From: Test Hotel", "To: 12 Test Street",
+                "Date: 05 Jan 2027 07:30 (7:30 AM)", "Estimated Arrival 05 Jan 2027 11:00 (11:00 AM)", "TripNo: AAXX0001",
+                "PASSENGERS Adult 2", "Jan Testers (01 Jan 1990, Passport X0000000)",
+                "Mia Testers (02 Feb 1992, Passport X0000001)", "INFORMATION",
+                "ITINERARY: Airport - Centre, Test Bus", "Date: 01 Sep 2026 (Pick-up time 18:10)",
+                "Estimated Arrival 01 Sep 2026 18:55 (6:55 PM)"]
+
+
+def test_twelvego_pdf_gives_the_arrival_and_every_passenger():
+    from parse import Leg
+    t0 = D(2027, 1, 5, 7, 30)
+    guess = Leg("", "Test Hotel", "12 Test Street", t0, D(2027, 1, 5, 8, 30), ("AAXX0001",), "", t0.date(), "bus",
+                "Asia/Ho_Chi_Minh", "Asia/Ho_Chi_Minh", True)
+    pick_up = Leg("", "Airport", "Centre", D(2026, 9, 1, 18, 10), D(2026, 9, 1, 19, 10), (), "", None, "bus", "UTC", "UTC", True)
+    known = Leg("", "A", "B", D(2027, 1, 5, 7, 30), D(2027, 1, 5, 9), (), "", None, "bus", "UTC", "UTC", False)
+    a, b, c = ground.pdf_arrivals([guess, pick_up, known], TWELVEGO_PDF)
+    assert a.arr_local == D(2027, 1, 5, 11) and not a.arr_guess
+    assert b.arr_local == D(2026, 9, 1, 18, 55) and not b.arr_guess
+    assert c == known  # an arrival from the email itself is kept
+    assert ground.pdf_passengers(TWELVEGO_PDF) == ["Jan Testers", "Mia Testers"]
 
 
 if __name__ == "__main__":
