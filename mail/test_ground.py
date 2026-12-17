@@ -143,6 +143,14 @@ def test_laos_china_railway():
     assert p.legs[0].dep_tz == "Asia/Vientiane"
 
 
+def test_laos_china_railway_arrival_from_the_timetable():
+    assert ground.lcr_arrival("C82", "Vientiane Station", "Luang Prabang Station", D(2027, 1, 3, 12, 54)) == D(2027, 1, 3, 15, 14)
+    assert ground.lcr_arrival("C91", "Luang Prabang Station", "Vang Vieng Station", D(2027, 1, 3, 12, 28)) == D(2027, 1, 3, 13, 34)
+    assert ground.lcr_arrival("V159", "Oudomxay", "Kasi Station", D(2027, 1, 3, 15, 13)) == D(2027, 1, 3, 17, 29)
+    assert ground.lcr_arrival("C82", "Vientiane Station", "Luang Prabang Station", D(2027, 1, 3, 13, 0)) is None  # another timetable
+    assert ground.lcr_arrival("C82", "Luang Prabang Station", "Vientiane Station", D(2027, 1, 3, 15, 20)) is None  # the other way
+    assert ground.lcr_arrival("C82", "Vientiane Station", "Luang Prabang Station", D(2026, 11, 3, 12, 54)) is None  # before it
+
 def test_rede_expressos():
     p = parsed("rne_bus")
     assert legs(p) == [("bus", "", "Lisboa (Sete Rios)", "Beja", D(2026, 11, 28, 8, 0), D(2026, 11, 28, 12, 45))]

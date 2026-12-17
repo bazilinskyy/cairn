@@ -257,6 +257,9 @@ def code_targets(state, today):
     return [(ev, key, day, codes) for (key, day), (ev, codes) in sorted(out.items(), key=lambda kv: kv[0][1]) if codes]
 
 
+GUESS_NOTE = "Arrival time not in the email: the end time is a guess."
+
+
 def event_notes(leg, notes):
     pnr = next((c for c in leg.codes if is_pnr(c)), None)
     if not pnr and leg.mode != "flight" and leg.codes:  # bus and train bookings are often just numbers
@@ -265,7 +268,7 @@ def event_notes(leg, notes):
     lines = with_codes("\n".join(lines), leg.codes).split("\n") if leg.codes else lines  # the rest: Travelfrom's
     lines.append(f"tripmail {leg.codes[0] if leg.codes else '-'} {leg.key}")
     if leg.arr_guess:
-        lines.append("Arrival time not in the email: the end time is a guess.")
+        lines.append(GUESS_NOTE)
     return "\n".join(lines + list(notes))
 
 
@@ -351,7 +354,13 @@ class EventKitCalendar:
             log(f"event {event_id} for {leg.flight} is gone, not updated")
             return
         self._fill(ev, leg)
-        ev.setNotes_(((ev.notes() or "") + "\n" + note).strip())
+        notes = ev.notes() or ""
+        if not leg.arr_guess:  # the arrival is known now (a ticket, a timetable)
+            notes = notes.replace("\n" + GUESS_NOTE, "").replace(GUESS_NOTE, "")
+        m = re.match(r"(Updated \S+:).*(\(.*\))$", note)
+        if m:  # a second update that day from the same sender replaces the first's line
+            notes = "\n".join(l for l in notes.split("\n") if not (l.startswith(m.group(1)) and l.endswith(m.group(2))))
+        ev.setNotes_((notes + "\n" + note).strip())
         self._save(ev)
 
     def retitle(self, targets, dry=False):

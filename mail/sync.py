@@ -187,7 +187,8 @@ def apply(parsed, sender, subject, received, state, cal, con, names, now, airpor
                 continue
             if e["event_id"]:
                 row = _row(leg)
-                what = "schedule change" if any(e.get(k) != row.get(k) for k in ("dep_local", "arr_local")) else "airport"
+                what = ("schedule change" if e.get("dep_local") != row.get("dep_local") else
+                        "arrival time" if e.get("arr_local") != row.get("arr_local") else "airport")
                 cal.update(e["event_id"], leg, f"Updated {now.date().isoformat()}: {what} ({sender})")
             if e["contrail_id"]:
                 con.update(e["contrail_id"], leg)

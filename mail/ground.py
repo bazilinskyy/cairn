@@ -245,17 +245,69 @@ def _twelvego(lines, cities, home_tz):
     return [_leg("bus", "", route[0].strip(), route[1].strip(), t0, None, cities, home_tz, (code,) if code else ())]
 
 
+# Laos-China Railway, Laos section, from 1 Dec 2026 (Hobo Maps' timetable, hobomaps.com/Lao-ChinaRailwaySchedules.html):
+# each train's stations in order, "arrival/departure" ("-" where it starts or ends in Laos). Its emails give only
+# the departure; a train whose departure there is not this one's (a new timetable) keeps the guessed arrival.
+LCR_TIMES = {
+    "C96": "Vientiane -/14:05, Vang Vieng 15:08/15:15, Luang Prabang 16:48/16:52, Muang Xay 17:50/17:53, Na Teuy 18:20/18:25, Boten 18:35/-",
+    "D88": "Vientiane -/08:00, Vang Vieng 08:52/08:55, Luang Prabang 09:46/09:50, Muang Xay 10:41/10:44, Boten 11:15/-",
+    "V160": "Vientiane -/08:25, Phonhong 09:04/09:08, Vang Vieng 09:44/09:49, Kasi 10:16/10:24, Luang Prabang 11:09/11:15, "
+            "Muang Nga 11:52/11:55, Muang Xay 12:23/12:28, Na Mo 12:54/12:57, Na Teuy 13:10/13:13, Boten 13:24/-",
+    "C92": "Vientiane -/09:20, Vang Vieng 10:12/10:16, Luang Prabang 11:38/-",
+    "D84": "Vientiane -/11:25, Vang Vieng 12:17/12:20, Luang Prabang 13:11/13:15, Boten 14:31/-",
+    "C82": "Vientiane -/12:54, Phonhong 13:23/13:26, Vang Vieng 14:08/14:12, Luang Prabang 15:14/15:20, Muang Xay 16:06/16:10, "
+           "Na Teuy 16:36/16:53, Boten 17:02/-",
+    "C86": "Vientiane -/15:15, Phonhong 15:44/15:47, Vang Vieng 16:26/16:30, Luang Prabang 17:26/-",
+    "C95": "Boten -/08:00, Na Teuy 08:09/08:14, Muang Xay 08:41/08:48, Luang Prabang 09:35/09:48, Vang Vieng 10:42/10:46, Vientiane 11:47/-",
+    "C91": "Luang Prabang -/12:28, Vang Vieng 13:34/13:38, Vientiane 14:31/-",
+    "D87": "Boten -/13:27, Muang Xay 13:58/14:04, Luang Prabang 14:54/14:58, Vang Vieng 15:49/15:52, Vientiane 16:44/-",
+    "V159": "Boten -/14:10, Na Teuy 14:21/14:26, Na Mo 14:39/14:42, Muang Xay 15:08/15:13, Muang Nga 15:42/15:48, "
+            "Luang Prabang 16:24/16:31, Kasi 17:29/17:33, Vang Vieng 18:00/18:06, Phonhong 18:42/18:46, Vientiane 19:25/-",
+    "D83": "Boten -/16:44, Muang Xay 17:15/17:18, Luang Prabang 18:07/18:11, Vang Vieng 19:02/19:06, Vientiane 19:59/-",
+    "C85": "Luang Prabang -/18:35, Vang Vieng 19:31/19:35, Vientiane 20:28/-",
+    "C81": "Boten -/17:32, Na Teuy 17:41/17:44, Muang Xay 18:25/18:29, Luang Prabang 19:16/19:20, Vang Vieng 20:16/20:20, "
+           "Phonhong 20:47/20:50, Vientiane 21:20/-",
+}
+LCR_SINCE = datetime(2026, 12, 1)
+
+
+def _lcr_station(name):
+    """'Luang Prabang Station', 'Oudomxay', 'Meuang Xay' -> the timetable's 'luangprabang', 'muangxay'."""
+    n = re.sub(r"[^a-z]", "", re.sub(r"(?i)\b(railway\s+)?station\b", "", name).lower())
+    return {"oudomxay": "muangxay", "meuangxay": "muangxay", "oudomxaymuangxay": "muangxay", "meuangnga": "muangnga",
+            "namor": "namo", "namoh": "namo", "nateuyborenjunction": "nateuy", "natoey": "nateuy"}.get(n, n)
+
+
+def lcr_arrival(train, dep, arr, t0):
+    """The arrival of a Laos-China Railway train at arr from the timetable, or None: only when it leaves dep at t0's
+    time there."""
+    if not t0 or t0 < LCR_SINCE or train not in LCR_TIMES:
+        return None
+    stops = {}
+    for part in LCR_TIMES[train].split(", "):
+        name, times = part.rsplit(" ", 1)
+        stops[_lcr_station(name)] = times.split("/")
+    a, b = stops.get(_lcr_station(dep)), stops.get(_lcr_station(arr))
+    if not a or not b or a[1] != f"{t0:%H:%M}" or b[0] == "-":
+        return None
+    h, m = map(int, b[0].split(":"))
+    t1 = t0.replace(hour=h, minute=m)
+    return t1 if t1 > t0 else None
+
+
 def _lcr(lines, cities, home_tz):
     """Laos-China Railway's ticket email: 'Start at 14:05 on 03/01/2027, Vientiane Station-Luang Prabang Station,
-    train code D88' per train (its words broken over lines), the 'order number' once. No arrival time."""
+    train code D88' per train (its words broken over lines), the 'order number' once. No arrival time: the
+    timetable's (LCR_TIMES)."""
     text = re.sub(r"\s+", " ", " ".join(lines))
     code = re.search(r"(?i)order number\s*(\w+)", text)
     out = []
     for m in re.finditer(r"(?i)start at\s*(\d{1,2}):(\d{2})\s*on\s*(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{4})\s*,\s*"
                          r"(.+?)\s*-\s*(.+?)\s*,\s*train code\s*(\w+)", text):
         h, mi, d, mo, y = map(int, m.groups()[:5])
-        out.append(_leg("train", m.group(8), m.group(6), m.group(7), datetime(y, mo, d, h, mi), None, cities, home_tz,
-                        (code.group(1),) if code else ()))
+        t0 = datetime(y, mo, d, h, mi)
+        out.append(_leg("train", m.group(8), m.group(6), m.group(7), t0, lcr_arrival(m.group(8), m.group(6), m.group(7), t0),
+                        cities, home_tz, (code.group(1),) if code else ()))
     return out
 
 
