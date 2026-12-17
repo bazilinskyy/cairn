@@ -346,6 +346,41 @@ def test_booking_numbers_of_shops_and_agencies():
     assert parse.merge_codes(["VFS123", "WJEBABCD"], ["WJEBABCD"]) == ["VFS123", "WJEBABCD"]
 
 
+def test_markup_with_the_citys_code_and_the_airports_name():
+    """Travelfrom: name "DMK", iataCode "BKK" (Bangkok's city code, also Suvarnabhumi's): Don Mueang."""
+    two = {"DMK": parse.Airport("Don Mueang International Airport", "Bangkok", "Asia/Bangkok", "Thailand"),
+           "BKK": parse.Airport("Suvarnabhumi Airport", "Bangkok", "Asia/Bangkok", "Thailand"),
+           "UTH": parse.Airport("Udon Thani Airport", "Udon Thani", "Asia/Bangkok", "Thailand")}
+    assert parse._airport({"name": "DMK", "iataCode": "BKK"}, two) == "DMK"
+    assert parse._airport({"name": "UTH", "iataCode": "UTH"}, two) == "UTH"
+    assert parse._airport({"name": "Suvarnabhumi", "iataCode": "BKK"}, two) == "BKK"
+    assert parse._airport({"name": "UTH", "iataCode": "BKK"}, two) == "BKK"  # another city's airport: the code wins
+
+
+def test_airline_layouts():
+    cathay = ["Mon 03 May 2027 | AA1000 | EMBRAER 175", "SFO08:15", "1h 25m", "LAX09:40", "Terminal 1",
+              "Mon 03 May 2027 | CX100 | BOEING 777-300ER", "LAX23:10", "15h 10m", "HKG06:20+2",
+              "AA1000 > CX100|SFOtoHKG|Economy Light"]
+    assert [(l.flight, l.dep, l.arr, l.dep_local, l.arr_local) for l in parse._layout_legs("x@cathaypacific.com", "", cathay)] == [
+        ("AA1000", "SFO", "LAX", datetime(2027, 5, 3, 8, 15), datetime(2027, 5, 3, 9, 40)),
+        ("CX100", "LAX", "HKG", datetime(2027, 5, 3, 23, 10), datetime(2027, 5, 5, 6, 20))]
+    xiamen = ('<span>12/ May/ 2027</span>'
+              '<p class="way__top"> <span>MF8000</span><span></span><span>738</span><span>Booking class:S</span></p>'
+              '<table><tr><td>08:00</td><td>(CAN)Guangzhou Baiyun International T2</td></tr>'
+              '<tr><td>09:30</td><td>(FOC)Fuzhou Changle International T2</td></tr></table>'
+              '<p class="way__top"> <span>MF800</span><span></span><span>789</span></p>'
+              '<table><tr><td>09:00</td><td>(FOC)Fuzhou Changle International T2</td></tr>'
+              '<tr><td>16:00</td><td>(AMS)Schiphol</td></tr></table>')
+    assert [(l.flight, l.dep, l.arr, l.dep_local, l.arr_local) for l in parse._layout_legs("noreply@xiamenair.com", xiamen, [])] == [
+        ("MF8000", "CAN", "FOC", datetime(2027, 5, 12, 8, 0), datetime(2027, 5, 12, 9, 30)),
+        ("MF800", "FOC", "AMS", datetime(2027, 5, 13, 9, 0), datetime(2027, 5, 13, 16, 0))]  # leaves the next day
+    frontier = ["Outbound Trip: 05/14/2027", "Flight", "#1000", "Departs", "DEN", "09:10 AM", "Denver",
+                "Arrives", "PHX", "10:25 AM", "Phoenix"]
+    assert [(l.flight, l.dep, l.arr, l.dep_local, l.arr_local) for l in parse._layout_legs("flights@t.flyfrontier.com", "", frontier)] == [
+        ("F91000", "DEN", "PHX", datetime(2027, 5, 14, 9, 10), datetime(2027, 5, 14, 10, 25))]
+    assert parse._passengers(["Passenger information", "Mr Testers Jan (Adult)", "Green Member CX000****000"], []) == ["Mr Testers Jan"]
+
+
 if __name__ == "__main__":
     tests = [f for n, f in sorted(globals().items()) if n.startswith("test_")]
     for t in tests:

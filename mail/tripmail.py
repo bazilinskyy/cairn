@@ -29,7 +29,7 @@ import time
 import traceback
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from email import policy
 from email.header import decode_header, make_header
 from email.utils import parseaddr, parsedate_to_datetime
@@ -184,8 +184,24 @@ def event_title(leg, airports):
     ferries use station names, and the service number when there is one: "🚆 EC9236: Breda - Bruxelles Midi"."""
     if leg.mode != "flight":
         return f"{EMOJI.get(leg.mode, '🚌')} {leg.flight + ': ' if leg.flight else ''}{leg.dep} - {leg.arr}"
-    city = lambda code: airports[code].city if code in airports else code
-    return f"✈️ {leg.flight}: {city(leg.dep)} - {city(leg.arr)}"
+    return f"✈️ {leg.flight}: {airport_place(leg.dep, airports)} - {airport_place(leg.arr, airports)}"
+
+
+_SHARED = {}
+
+
+def airport_place(code, airports):
+    """An airport's city, with its code when the city has more than one airport ("Bangkok DMK", "London LGW"), so the
+    event says which; the code alone when airports.dat does not know it."""
+    if code not in airports:
+        return code
+    if id(airports) not in _SHARED:
+        count = {}
+        for a in airports.values():
+            count[a.city] = count.get(a.city, 0) + 1
+        _SHARED[id(airports)] = count
+    city = airports[code].city
+    return f"{city} {code}" if _SHARED[id(airports)].get(city, 0) > 1 else city
 
 
 def title_has_flight(title, flight):
@@ -209,6 +225,20 @@ def with_codes(notes, codes):
         at += 1
     lines.insert(at or 0, "Booking code: " + ", ".join(missing))
     return "\n".join(lines)
+
+
+def retitle_targets(state, airports, today):
+    """[(event id, old title, new title)] for tripmail's flights from today on whose title gains an airport."""
+    out = []
+    for e in state.get("legs", []):
+        dep, arr = e.get("dep", ""), e.get("arr", "")
+        if (e.get("event_id") and (e.get("dep_local") or "") >= today and dep in airports and arr in airports
+                and e.get("mode", "flight") == "flight"):
+            old = f"✈️ {e['flight']}: {airports[dep].city} - {airports[arr].city}"
+            new = f"✈️ {e['flight']}: {airport_place(dep, airports)} - {airport_place(arr, airports)}"
+            if new != old:
+                out.append((e["event_id"], old, new))
+    return out
 
 
 def code_targets(state, today):
@@ -272,11 +302,14 @@ class EventKitCalendar:
         from Foundation import NSDate
         return NSDate.dateWithTimeIntervalSince1970_(dt.timestamp())
 
-    def has_flight(self, flight, day):
-        start = datetime(day.year, day.month, day.day)
+    def has_flight(self, flight, day, other_than=None):
+        """An event with this flight number in its title from the day before to the day after its departure day
+        (this Mac's days: an evening Las Vegas departure is the next day in Amsterdam); other_than: not this event."""
+        start = datetime(day.year, day.month, day.day) - timedelta(days=1)
         pred = self.store.predicateForEventsWithStartDate_endDate_calendars_(
-            self._ns(start), self._ns(start + timedelta(days=1)), [self.cal])
-        return any(title_has_flight(ev.title(), flight) for ev in self.store.eventsMatchingPredicate_(pred) or [])
+            self._ns(start), self._ns(start + timedelta(days=3)), [self.cal])
+        return any(title_has_flight(ev.title(), flight) and ev.eventIdentifier() != other_than
+                   for ev in self.store.eventsMatchingPredicate_(pred) or [])
 
     def has_event_at(self, start):
         """Any event in the calendar starting within five minutes of this moment."""
@@ -320,6 +353,21 @@ class EventKitCalendar:
         self._fill(ev, leg)
         ev.setNotes_(((ev.notes() or "") + "\n" + note).strip())
         self._save(ev)
+
+    def retitle(self, targets, dry=False):
+        """Coming flights' events still titled the old way ("✈️ FD1234: Bangkok - Udon Thani", targets from
+        retitle_targets) get the airport where their city has several ("Bangkok DMK"); a title changed by hand stays."""
+        changed = 0
+        for event_id, old, new in targets:
+            ev = self.store.eventWithIdentifier_(event_id)
+            if ev is None or str(ev.title() or "") != old:
+                continue
+            log(f"{'would retitle' if dry else 'retitle'} event {old!r} to {new!r}")
+            if not dry:
+                ev.setTitle_(new)
+                self._save(ev)
+            changed += 1
+        return changed
 
     def add_codes(self, targets, dry=False):
         """Booking codes into the notes of the events of targets (code_targets): tripmail's own event by its id; for
@@ -846,6 +894,9 @@ class Logged:
     def add_codes(self, targets):  # logs each event itself
         return self.store.add_codes(targets, self.dry)
 
+    def retitle(self, targets):  # this too
+        return self.store.retitle(targets, self.dry)
+
     def busy_all_day(self, *a):  # a question, also asked in a dry run
         return self.store.busy_all_day(*a)
 
@@ -922,10 +973,27 @@ def run(args, cfg, sec):
         work["last_uid"] = max(uid, work.get("last_uid", 0))  # a rescan never moves it back
         if not args.dry_run:
             save_state(work)
+    try:  # an event tripmail made for a coming flight the calendar already had (Gmail adds them too): its own goes
+        for e in [e for e in work.get("legs", []) if e.get("event_id") and (e.get("dep_local") or "") >= now().date().isoformat()
+                  and e.get("dep") in airports and e.get("arr") in airports]:
+            if cal.has_flight(e["flight"], date.fromisoformat(e["dep_local"][:10]), e["event_id"]):
+                log(f"{e['flight']} {e['dep_local'][:10]} has another event in the calendar: tripmail's deleted")
+                cal.delete(e["event_id"])
+                e["event_id"] = None
+        if not args.dry_run:
+            save_state(work)
+    except Exception as e:
+        log(f"doubled flight events not checked: {e!r}")
     try:  # booking codes that came later (an e-ticket after the booking) or are not in an event made by others
         cal.add_codes(code_targets(work, now().date().isoformat()))
     except Exception as e:
         log(f"booking codes not put in the calendar: {e!r}")
+    try:  # older events of coming flights: the airport where the city has several
+        targets = retitle_targets(work, airports, now().date().isoformat())
+        if targets:
+            cal.retitle(targets)
+    except Exception as e:
+        log(f"flight events not retitled: {e!r}")
     try:
         sync_stays(work, con, args.dry_run)
         if not args.dry_run:

@@ -578,6 +578,15 @@ def test_planned_rows():
     assert tripdocs._ends("Đà Nẵng → Hội An") == ("danang", "hoian")
 
 
+def test_a_row_of_yours_for_the_whole_journey_has_its_later_flights():
+    """'AA1000+CX200+CX300: Lisbon - Sanya' with the first flight's day holds CX300 two days later too."""
+    cell = lambda t: {"text": t, "links": []}  # noqa: E731
+    t = {"cols": {"transport": 0, "date": 1}, "rows": [[cell("Transport"), cell("Date")],
+         [cell("AA1000+CX200+CX300: Lisbon - Sanya"), cell("10.05.27 08:15")]]}
+    leg = lambda f, d: {"flight": f, "title": f"✈️ {f}: Hong Kong - Sanya", "date": d}  # noqa: E731
+    assert tripdocs.leg_row(t, leg("CX300", "12.05.27 14:00")) == ("done", 1)
+    assert tripdocs.leg_row(t, leg("CX300", "14.05.27 14:00"))[0] != "done"  # too long after: another trip
+
 def test_a_stay_goes_to_the_row_it_shares_nights_with():
     plan = {"cols": {"place": 0, "dates": 1, "stay": 2}, "rows": [[{"text": h, "links": []} for h in ("Place", "Dates", "Stay")]] + [
         [{"text": a, "links": []}, {"text": b, "links": []}, {"text": "", "links": []}]

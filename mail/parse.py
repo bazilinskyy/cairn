@@ -211,6 +211,17 @@ def _code(x):
     return ((x or {}).get("iataCode") or "").strip().upper() if isinstance(x, dict) else ""
 
 
+def _airport(x, airports):
+    """An airport's code in markup: its iataCode, unless that is its city's code and the name is the airport's own
+    (Travelfrom: name "DMK", iataCode "BKK" for Bangkok's Don Mueang; BKK is also Suvarnabhumi)."""
+    code = _code(x)
+    name = ((x or {}).get("name") or "").strip().upper() if isinstance(x, dict) else ""
+    if (re.fullmatch(r"[A-Z]{3}", name) and name != code and name in airports
+            and (code not in airports or airports[code].city == airports[name].city)):
+        return name
+    return code
+
+
 def jsonld_legs(html, airports):
     legs = []
     for r in reservations(html):
@@ -218,7 +229,7 @@ def jsonld_legs(html, airports):
         number = re.sub(r"[^A-Z0-9]", "", str(f.get("flightNumber") or "").upper())
         airline = _code(f.get("airline")) or _code(r.get("airline"))
         flight = number if not airline or number.startswith(airline) else airline + number
-        dep, arr = _code(f.get("departureAirport")), _code(f.get("arrivalAirport"))
+        dep, arr = _airport(f.get("departureAirport"), airports), _airport(f.get("arrivalAirport"), airports)
         code = str(r.get("reservationNumber") or "").strip()
         url = r.get("checkinUrl") or f.get("checkinUrl") or ""
         legs.append(Leg(flight, dep, arr, _time(f.get("departureTime"), dep, airports),
@@ -389,6 +400,84 @@ def _positional_legs(lines, airlines, airports, cities, year_hint):
             blocks = [lines[starts[k]:(starts[k + 1] if k + 1 < len(occ) else len(lines))] for k in range(len(occ))]
     return [_leg_from_block(b, f, airports, cities, year_hint) for b, (_, f) in zip(blocks, occ)]
 
+LAYOUT_DAY_RX = re.compile(r"^(?:[A-Z][a-z]{2},? )?(\d{1,2} [A-Z][a-z]{2} \d{4}) \| ([A-Z0-9]{2} ?\d{1,4}) \|")
+STOP_TIME_RX = re.compile(r"^([A-Z]{3})\s*(\d{1,2}):(\d{2})(?:\s*\+(\d))?$")
+SENDER_AIRLINE = {"flyfrontier": "F9"}  # emails that give the flight number without the airline's code ("#1000")
+
+
+def _clock12(text):
+    m = re.match(r"^(\d{1,2}):(\d{2})\s*([AP]M)?$", text.strip(), re.I)
+    if not m:
+        return None
+    h = int(m.group(1)) % 12 + (12 if (m.group(3) or "").upper() == "PM" else 0) if m.group(3) else int(m.group(1))
+    return h, int(m.group(2))
+
+
+def _chain(flights):
+    """Legs from (flight, dep, arr, day, (h, m) dep, (h, m) arr), one journey on one date heading: a flight leaving
+    before the one before it landed leaves a day later, an arrival before its departure is the next day."""
+    out, prev = [], None
+    for flight, dep, arr, day, (h0, m0), (h1, m1) in flights:
+        t0 = day.replace(hour=h0, minute=m0)
+        while prev and prev[0] == day and t0 < prev[1]:
+            t0 += timedelta(days=1)
+        t1 = t0.replace(hour=h1, minute=m1)
+        if t1 <= t0:
+            t1 += timedelta(days=1)
+        out.append(Leg(flight, dep, arr, t0, t1))
+        prev = (day, t1)
+    return out
+
+
+def _layout_legs(sender, html, lines):
+    """Flights in layouts the general rules misread. Cathay: 'Mon 03 May 2027 | CX100 | BOEING 777-300ER', then
+    'LAX23:10', the duration, 'HKG06:20+2' (days after the departure date). Xiamen Airlines: the date '12/ May/
+    2027' once per journey, each flight's number in its own span (the text runs it into the aircraft: 'MF1000737'),
+    then a time and '(CAN)' per stop. Frontier: 'Outbound Trip: 05/14/2027' (month first), '#1000', 'Departs',
+    'DEN', '09:10 AM', …, 'Arrives', 'PHX', '10:25 AM'."""
+    out = []
+    for i, line in enumerate(lines):
+        m = LAYOUT_DAY_RX.match(line.strip())
+        stops = [s for s in (STOP_TIME_RX.match(x.strip()) for x in lines[i + 1:i + 6]) if s][:2] if m else []
+        if len(stops) == 2:
+            day = datetime(*(datetime.strptime(m.group(1), "%d %b %Y").timetuple()[:3]))
+            (a, h0, m0, _), (b, h1, m1, plus) = (x.groups() for x in stops)
+            t0 = day.replace(hour=int(h0), minute=int(m0))
+            out.append(Leg(m.group(2).replace(" ", ""), a, b, t0,
+                           day.replace(hour=int(h1), minute=int(m1)) + timedelta(days=int(plus or 0))))
+    if out:
+        return out
+    s = sender.lower()
+    if html and "xiamenair" in s:
+        flights, day = [], None
+        for m in re.finditer(r'(\d{1,2})/\s*([A-Za-z]+)/\s*(\d{4})|class="way__top">\s*<span[^>]*>\s*([A-Z0-9]{2}\d{1,4})\s*<', html):
+            if m.group(1):
+                month = MONTHS.get(m.group(2).lower())
+                day = datetime(int(m.group(3)), month, int(m.group(1))) if month else None
+                continue
+            stops = re.findall(r"<td[^>]*>\s*(\d{1,2}):(\d{2})\s*</td>.*?\(([A-Z]{3})\)", html[m.end():m.end() + 4000], re.S)[:2]
+            if day and len(stops) == 2:
+                (h0, m0, a), (h1, m1, b) = stops
+                flights.append((m.group(4), a, b, day, (int(h0), int(m0)), (int(h1), int(m1))))
+        return _chain(flights)
+    code = next((c for k, c in SENDER_AIRLINE.items() if k in s), None)
+    if code:
+        flights, day, f, stop = [], None, None, {}
+        for i, line in enumerate(x.strip() for x in lines):
+            nxt = [x.strip() for x in lines[i + 1:i + 3]]
+            m = re.match(r"(?i)^(?:outbound|return|inbound)?\s*trip:\s*(\d{1,2})/(\d{1,2})/(\d{4})$", line)
+            if m:
+                day = datetime(int(m.group(3)), int(m.group(1)), int(m.group(2)))
+            elif re.fullmatch(r"#\d{1,4}", line):
+                f, stop = code + line[1:], {}
+            elif line.lower() in ("departs", "arrives") and len(nxt) == 2 and re.fullmatch(r"[A-Z]{3}", nxt[0]) and _clock12(nxt[1]):
+                stop[line.lower()] = (nxt[0], _clock12(nxt[1]))
+                if f and day and len(stop) == 2:
+                    flights.append((f, stop["departs"][0], stop["arrives"][0], day, stop["departs"][1], stop["arrives"][1]))
+                    f, stop = None, {}
+        return _chain(flights)
+    return []
+
 
 def _labelled_legs(lines, airlines, airports, cities, year_hint):
     """Blocks of 'From: / To: / Flight number: / Departure: / Arrival:' lines; returns (new legs, old legs)."""
@@ -467,6 +556,7 @@ def _passengers(lines, structured):
             candidates += lines[i + 1:i + 4]
             names = []
             for c in candidates:
+                c = re.sub(r"(?i)\s*\((?:adult|child|infant|youth|senior)\)\s*$", "", c)  # 'Mr Testers Jan (Adult)'
                 if NAME_RX.match(c) or SLASH_NAME_RX.match(c):
                     names.append(c)
                 elif names:
@@ -651,7 +741,8 @@ def parse_email(msg, airports, airlines, places=None, home_tz="Europe/Amsterdam"
     structured = reservations(html) if html else []
     markup = jsonld_legs(html, airports) if html else []
     new, old = _labelled_legs(lines, airlines, airports, cities, received)
-    text_legs = new if any(l.complete for l in new) else _positional_legs(lines, airlines, airports, cities, received)
+    text_legs = (_layout_legs(sender, html, lines) or
+                 (new if any(l.complete for l in new) else _positional_legs(lines, airlines, airports, cities, received)))
     if markup:
         by_flight = {l.flight: l for l in text_legs}
         legs = []

@@ -510,6 +510,21 @@ def test_no_block_on_a_day_with_an_all_day_busy_event():
     assert list(blocks.items.values()) == [["2026-11-16T14:10:00+01:00", "2026-11-16T18:55:00+00:00"]]  # its block is removed
 
 
+TWO = {"DMK": test_parse.parse.Airport("Don Mueang International Airport", "Bangkok", "Asia/Bangkok", "Thailand"),
+       "BKK": test_parse.parse.Airport("Suvarnabhumi Airport", "Bangkok", "Asia/Bangkok", "Thailand"),
+       "UTH": test_parse.parse.Airport("Udon Thani Airport", "Udon Thani", "Asia/Bangkok", "Thailand")}
+
+
+def test_a_city_with_two_airports_names_the_airport():
+    leg = tripmail.Leg("FD1234", "DMK", "UTH", None, None)
+    assert tripmail.event_title(leg, TWO) == "✈️ FD1234: Bangkok DMK - Udon Thani"
+    state = {"legs": [{"flight": "FD1234", "dep": "DMK", "arr": "UTH", "dep_local": "2027-01-02T13:20:00", "event_id": "E1"},
+                      {"flight": "FD1235", "dep": "UTH", "arr": "DMK", "dep_local": "2026-12-01T13:20:00", "event_id": "E2"},
+                      {"flight": "C88", "dep": "Vientiane", "arr": "Vang Vieng", "dep_local": "2027-01-02T09:00:00", "event_id": "E3"}]}
+    assert tripmail.retitle_targets(state, TWO, "2026-12-17") == [
+        ("E1", "✈️ FD1234: Bangkok - Udon Thani", "✈️ FD1234: Bangkok DMK - Udon Thani")]  # not the past, not trains
+
+
 if __name__ == "__main__":
     tests = [f for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f) and hasattr(f, "__code__")]
     for t in tests:

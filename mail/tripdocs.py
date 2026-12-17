@@ -519,7 +519,8 @@ def leg_row(transport, leg):
     for r, row in enumerate(rows[1:], 1):
         text = " ".join(c["text"] for c in row)
         same = row[0]["text"] == leg["title"] or (leg["flight"] and leg["flight"] in row[0]["text"].replace(" ", ""))
-        if same and leg["date"][:8] in text:
+        first = _when(text)  # a row of yours for a whole journey ("AA1000+CX200+CX300") has its first flight's day
+        if same and (leg["date"][:8] in text or (first and 0 <= (me[0] - first[0]).days <= 2)):
             return "done", r
     for r, row in enumerate(rows[1:], 1):
         if planned(row, transport["cols"], leg):
