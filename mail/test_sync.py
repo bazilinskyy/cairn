@@ -208,10 +208,14 @@ def test_enrich_keeps_email_route_when_lookup_disagrees():
     assert sync.enrich(booking(mine), Lookup(found), {}, NOW, 100).legs[0] == mine
 
 
-def test_enrich_takes_lookup_times_for_the_same_route():
+def test_enrich_keeps_the_bookings_times_and_fills_only_what_it_lacks():
+    """A lookup is made weeks ahead and kept: its schedule may be an old one, so the email's times win; a leg with
+    no times gets the lookup's."""
     found = Leg("KL1234", "AMS", "LIS", D(2026, 11, 16, 16, 30), D(2026, 11, 16, 18, 15))
     mine = Leg("KL1234", "AMS", "LIS", D(2026, 11, 16, 16, 10), D(2026, 11, 16, 17, 55), ("ABC123",))
-    leg = sync.enrich(booking(mine), Lookup(found), {}, NOW, 100).legs[0]
+    assert sync.enrich(booking(mine), Lookup(found), {}, NOW, 100).legs[0] == mine
+    bare = Leg("KL1234", "AMS", "LIS", None, None, ("ABC123",), day=D(2026, 11, 16).date())
+    leg = sync.enrich(booking(bare), Lookup(found), {}, NOW, 100).legs[0]
     assert (leg.dep_local, leg.arr_local, leg.codes) == (D(2026, 11, 16, 16, 30), D(2026, 11, 16, 18, 15), ("ABC123",))
 
 
