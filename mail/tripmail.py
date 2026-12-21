@@ -421,27 +421,37 @@ class EventKitCalendar:
 # --- check-in to-dos, busy blocks, trip banners ---
 
 THINGS_CREATE = """on run argv
-  set {theTitle, theNotes, y, m, d, proj} to argv
+  set {theTitle, theNotes, y, m, d, proj, dy, dm, dd} to argv
   set dt to current date
   set day of dt to 1
   set year of dt to (y as integer)
   set month of dt to (m as integer)
   set day of dt to (d as integer)
+  set due to current date
+  set day of due to 1
+  set year of due to (dy as integer)
+  set month of due to (dm as integer)
+  set day of due to (dd as integer)
   tell application "Things3"
     set td to make new to do with properties {name:theTitle, notes:theNotes}
     set project of td to project proj
     schedule td for dt
-    set due date of td to dt
+    set due date of td to due
     return id of td
   end tell
 end run"""
 THINGS_UPDATE = """on run argv
-  set {theId, theTitle, theNotes, y, m, d, proj} to argv
+  set {theId, theTitle, theNotes, y, m, d, proj, dy, dm, dd} to argv
   set dt to current date
   set day of dt to 1
   set year of dt to (y as integer)
   set month of dt to (m as integer)
   set day of dt to (d as integer)
+  set due to current date
+  set day of due to 1
+  set year of due to (dy as integer)
+  set month of due to (dm as integer)
+  set day of due to (dd as integer)
   tell application "Things3"
     try
       set td to to do id theId
@@ -450,7 +460,7 @@ THINGS_UPDATE = """on run argv
         set notes of td to theNotes
         set project of td to project proj
         schedule td for dt
-        set due date of td to dt
+        set due date of td to due
       end if
     end try
   end tell
@@ -474,14 +484,16 @@ end run"""
 
 
 class ThingsTodos:
-    """Check-in to-dos in a Things project, through AppleScript (flightmail.app holds the Automation permission)."""
+    """Check-in and arrival-form to-dos in a Things project, through AppleScript (flightmail.app holds the Automation permission)."""
 
     def __init__(self, project):
         self.project = project
 
     def args(self, spec):
+        """Title, notes, scheduled day, project and due day (spec["due"], else the scheduled day)."""
         y, m, d = spec["when"].split("-")
-        return [spec["title"], spec["notes"], y, str(int(m)), str(int(d)), self.project]
+        dy, dm, dd = spec.get("due", spec["when"]).split("-")
+        return [spec["title"], spec["notes"], y, str(int(m)), str(int(d)), self.project, dy, str(int(dm)), str(int(dd))]
 
     def _osa(self, script, args):
         r = subprocess.run(["osascript", "-e", script, *args], capture_output=True, text=True, timeout=60)
@@ -699,8 +711,20 @@ def _ahead(kind, spec, now):
     return spec["end"] >= now.date().isoformat()
 
 
-def run_extras(state, todos, blocks, banners, airports, now, home, work_tz="Europe/Amsterdam"):
-    """Keep a check-in to-do per booking (before its first flight) in state["seen"], a busy block per future flight or ground leg
+def entry_todos(flights, airports, now, home=()):
+    """{"entry:" + flight id: spec}: a to-do for each coming flight into a country that wants an online form before
+    arrival (entry.FORMS), not into the home country."""
+    import entry
+    home_countries = {airports[c].country for c in home if c in airports}
+    legs = [{**r, "id": k, "dep_country": airports[r["dep"]].country, "arr_country": airports[r["arr"]].country}
+            for k, r in flights.items()]
+    return {"entry:" + r["id"]: entry.todo(c, r, airports[r["arr"]].city, now) for c, r in entry.entries(legs)
+            if c not in home_countries and datetime.fromisoformat(r["arr_local"]) > now}
+
+
+def run_extras(state, todos, blocks, banners, airports, now, home, work_tz="Europe/Amsterdam", forms=True):
+    """Keep a check-in to-do per journey of a booking (before its first flight) in state["seen"], an arrival-form
+    to-do per flight into a country that wants one (entry.py), a busy block per future flight or ground leg
     (state["ground"]) in working hours on a day without an all-day "Busy" event, and a banner per trip, in step. Items that are past are forgotten, never changed."""
     seen, ground = state.setdefault("seen", {}), state.setdefault("ground", {})
     oldest = (now.date() - timedelta(days=30)).isoformat()
@@ -710,7 +734,10 @@ def run_extras(state, todos, blocks, banners, airports, now, home, work_tz="Euro
     known = {k: r for k, r in seen.items() if r["dep"] in airports and r["arr"] in airports}
     future = {k: r for k, r in known.items() if datetime.fromisoformat(r["dep_local"]) > now}
     rides = {**future, **{"ground:" + k: r for k, r in ground.items() if datetime.fromisoformat(r["dep_local"]) > now}}
-    want = {"todos": {k: plan.todo(r, airports, now) for k, r in plan.first_of_bookings(known).items() if k in future},
+    todos_wanted = {k: plan.todo(r, airports, now) for k, r in plan.first_of_bookings(known).items() if k in future}
+    if forms:
+        todos_wanted.update(entry_todos(known, airports, now, home))
+    want = {"todos": todos_wanted,
             "blocks": {k: [t.isoformat() for t in b] for k, r in rides.items()
                        for b in [plan.block(r, airports)] if plan.in_work_hours(*b, work_tz) and not blocks.busy_all_day(*b)},
             "banners": {t["id"]: t for t in plan.trips(list(known.values()), home, airports)
@@ -1021,7 +1048,7 @@ def run(args, cfg, sec):
     if extras:
         todos, blocks, banners = (Logged(x, name, args.dry_run) for x, name in zip(extras, ("things", "work calendar", "banner")))
         run_extras(work, todos, blocks, banners, airports, now(), cfg.get("home_airports", ["AMS", "EIN", "RTM"]),
-                   cfg.get("home_timezone", "Europe/Amsterdam"))
+                   cfg.get("home_timezone", "Europe/Amsterdam"), cfg.get("trip_forms", True))
         if not args.dry_run:
             save_state(work)
     docs = open_docs(cfg, args.dry_run)

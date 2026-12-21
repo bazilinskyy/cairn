@@ -421,7 +421,8 @@ def test_one_todo_per_journey_of_a_booking():
 
 def test_things_script_arguments():
     spec = {"title": "check in KL1234", "when": "2026-11-15", "notes": "https://x\nBooking code: ABC123"}
-    assert tripmail.ThingsTodos("✈️ Travel").args(spec) == [spec["title"], spec["notes"], "2026", "11", "15", "✈️ Travel"]
+    assert tripmail.ThingsTodos("✈️ Travel").args(spec) == [spec["title"], spec["notes"], "2026", "11", "15", "✈️ Travel",
+                                                            "2026", "11", "15"]  # due the day it is scheduled
 
 
 

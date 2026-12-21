@@ -296,6 +296,7 @@ No account is needed for any of these; each is asked at most about once a second
 | `mail/ground.py` | trains, buses and ferries: operator rules and station time zones (no network) |
 | `mail/sync.py` | decides what an email changes; AeroDataBox enrichment (no network) |
 | `mail/plan.py` | check-in to-dos, busy blocks and trip banners from the flights you are on (no network) |
+| `mail/entry.py` | the online forms countries want before you arrive (arrival cards, ESTA, UK ETA) and their to-dos (no network) |
 | `mail/stays.py` | hotel, Airbnb and rental car bookings out of an email (no network) |
 | `mail/tripdocs.py` | trip docs in Google Drive: Google client, the docs' tables, what goes where, the suggestions by Claude; `auth` signs in once |
 | `mail/test_*.py`, `mail/fixtures/` | tripmail tests and anonymised test emails |
@@ -453,6 +454,7 @@ A Cairn flight gets the date, route, flight number, airline and duration; the se
 
 **Around each flight.** tripmail keeps a list of every future flight you are on (and of trains, buses and ferries, for busy blocks), also the ones whose events you made yourself, and on every run keeps three things in step with it. When a flight moves or is cancelled, they follow; things in the past are left alone.
 - **Check-in to-do** in a Things project (`things_project`, default "✈️ Travel"), one per journey of a booking, for its first flight (connections share one; a return flight days later gets its own, as its check-in opens only shortly before it): `check in KL1234`, scheduled the day before departure (today if that has passed) with its deadline on that same day, with the check-in link (from the booking markup, else the airline's check-in page, else a web search) and the booking code in its notes. A cancelled flight cancels its to-do.
+- **Arrival-form to-do** in the same project for each coming flight into a country that wants an online form before you land (`mail/entry.py`: Thailand's TDAC, Vietnam's PAI, Laos, Cambodia, Malaysia, Singapore, Indonesia, the Philippines, India, the Dominican Republic; and the ESTA, UK ETA and Canadian eTA, which last for years, so tick those off when yours still is): `fill in Thailand Digital Arrival Card (TDAC)`, scheduled the day the form opens (3 days before landing, Cambodia 7, the authorisations 21; today if that has passed) and due the day you land, with the official site, the flight and its arrival time in its notes: one form for each traveller. A connection that leaves for a third country within 12 hours needs none, nor a domestic flight, nor your home country. Only flights count: a train or bus over a border knows its countries only from time zones. Visas are not covered, as they depend on the passport. `"trip_forms": false` turns it off.
 - **Busy block** in your work calendar (`work_calendar_account` / `work_calendar_title`) for each flight, train, bus or ferry that falls in working hours: `🛑 Vibe-busy`, from 2 hours before departure to 1 hour after arrival, made only when that time overlaps Monday to Friday 09:00–17:00 in `home_timezone`. Shown as busy, no alerts, with `[auto-split]` in its notes so [calsplit](https://github.com/bazilinskyy/vibe-work)'s nightly cleanup deletes it once past.
 - **Trip banner**: an all-day event in the travel calendar from the day you leave a home airport (`home_airports`) to the day you are back, named after the place you stay ("Tenerife"), the country when you stay in several places ("Portugal"), or the countries ("Spain · France"). It is shown as free, with alerts at 15:00 the day before and 09:00 on the day. When an all-day event of yours already covers the trip, no banner is made. A trip without a known return gets no banner yet.
 
@@ -1108,6 +1110,7 @@ python mail/test_parse.py      # reading emails (the fixtures in mail/fixtures)
 python mail/test_ground.py     # trains, buses and ferries, station time zones
 python mail/test_sync.py       # the change, rebooking, cancellation and duplicate rules
 python mail/test_plan.py       # check-in to-dos, busy blocks, trip banners
+python mail/test_entry.py      # arrival-form to-dos: which flights enter a country, when the form opens
 python mail/test_stays.py      # hotel, Airbnb and rental car emails
 python mail/test_tripdocs.py   # trip docs, against a fake Google Docs
 python mail/test_tripmail.py # entry point, Cairn client, stays sent to Cairn, alerts
