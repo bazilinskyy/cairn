@@ -1623,9 +1623,14 @@ app.get('/api/wellness', (req, res) => {
 // --- Music (lastfm.js): your Last.fm scrobbles, and Spotify's streaming history (imports/spotify.py) on the days
 // Last.fm has none, for the towns' and trips' pages ---
 
+// how the background jobs went (jobs.js): failing ones on the health page and, after a day, to the alerts channel
+const jobs = require('./jobs').create({ dir: DATA_DIR, discord, log: m => console.log(m) });
 const SPOTIFY_FILE = path.join(DATA_DIR, 'spotify.json');
 const music = require('./lastfm').create({
   file: path.join(DATA_DIR, 'lastfm.json'), log: m => console.log(m), more: () => readImport(SPOTIFY_FILE, { plays: [] }).plays || [],
+  on: () => config.lastfm_sync !== false,  // off: the scrobbles kept are still shown, no new ones fetched
+  report: e => jobs.mark('lastfm', 'Fetching your Last.fm scrobbles', e, e && /Pro Required/i.test(e.message)
+    ? 'Last.fm lets only a Pro account\'s API key read scrobbles (since December 2026): Last.fm Pro, or "lastfm_sync": false in config.' : ''),
   keys: () => {  // read each time, so adding them needs no restart
     let s = secret;
     try { s = JSON.parse(fs.readFileSync(path.join(__dirname, 'secret'), 'utf8')); } catch (_) {}
@@ -2184,6 +2189,7 @@ app.get('/api/health', (_req, res) => {
     placesStatus?.ok === false && { key: `health|photos|write|${placesStatus.at}`, what: 'Writing the places you gave photos into Photos', at: placesStatus.at, error: placesStatus.error, again: true }]
     .filter(x => x && !no.has(x.key));
   res.json({ copies: stayCopies().reduce((n, g) => n + g.drop.length, 0), twice, unplaced, straight, flights: flightsBare, clashes: flightClashes(no), photoJobs,
+    jobs: jobs.failing().filter(x => !no.has(x.key)),
     bases: bases.list().filter(x => !no.has(x.key)) });
 });
 // a train, bus or ferry looked up again from its names (its places and track)
@@ -2191,7 +2197,7 @@ app.post('/api/ground/:id/retry', (req, res) => {
   const t = trips.find(x => x.id === Number(req.params.id));
   if (!t) return res.status(404).json({ error: 'no such trip' });
   // ?keep=1: the track only, from the places it has (else the places too, from the names)
-  (req.query.keep ? ['path', 'path_source', 'route_v', 'distance', 'ports'] : ['from_lat', 'from_lon', 'to_lat', 'to_lon', 'path', 'path_source', 'route_v', 'unplaced', 'distance', 'ports'])
+  (req.query.keep ? ['path', 'path_source', 'route_v', 'distance', 'ports'] : ['from_lat', 'from_lon', 'to_lat', 'to_lon', 'path', 'path_source', 'route_v', 'unplaced', 'bed_ends', 'distance', 'ports'])
     .forEach(k => delete t[k]);
   saveTrips();
   lookUpTrips();
@@ -2200,7 +2206,7 @@ app.post('/api/ground/:id/retry', (req, res) => {
 app.post('/api/stays/:id/retry', (req, res) => {  // a stay's place looked up again
   const s = stays.find(x => x.id === Number(req.params.id));
   if (!s) return res.status(404).json({ error: 'no such stay' });
-  ['lat', 'lon', 'unplaced'].forEach(k => delete s[k]);
+  ['lat', 'lon', 'unplaced', 'spot', 'spot_v'].forEach(k => delete s[k]);
   saveStays();
   lookUpTrips();
   res.json(s);
@@ -2801,6 +2807,7 @@ init().then(() => {
     setTimeout(() => photoIndex.warm(m => console.log(m)), 5 * 60e3);
     setInterval(() => photoIndex.warm(m => console.log(m)), 6 * 3600e3).unref();
     setInterval(() => prep.morning().catch(e => console.warn('[prep]', e.message)), 10 * 60e3).unref();  // once a day, after 07:30
+    setInterval(() => jobs.alert(dismissedSet()).catch(e => console.warn('[jobs]', e.message)), 10 * 60e3).unref();  // a job failing for a day
     setInterval(() => onThisDay.morning().catch(e => console.warn('[onthisday]', e.message)), 10 * 60e3).unref();  // after 08:00, when turned on
     setTimeout(() => music.sync(), 120e3);
     setInterval(() => music.sync(), 6 * 3600e3).unref();

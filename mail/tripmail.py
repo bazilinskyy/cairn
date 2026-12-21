@@ -42,6 +42,7 @@ import ground  # noqa: E402
 import plan  # noqa: E402
 import stays  # noqa: E402
 import tripdocs  # noqa: E402
+from jobs import Jobs, fix_for  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 AIRLINES_URL = "https://raw.githubusercontent.com/jpatokal/openflights/master/data/airlines.dat"
@@ -79,9 +80,16 @@ def load_config():
     sect = lambda f: {**f.get("flightmail", {}), **f.get("tripmail", {})}  # the section by either name
     cfg = {**sect(read("default.config")), **sect(read("config"))}
     cfg["airports_file"] = read("config").get("airports_file") or read("default.config").get("airports_file", "data/airports.dat")
+    cfg["data_dir"] = read("config").get("data_dir") or read("default.config").get("data_dir", "data")  # Cairn's, for jobs-tripmail.json
     if not (sect(read("config")).get("cairn_url") or sect(read("config")).get("contrail_url")):  # Cairn on its own port
         cfg["cairn_url"] = f"http://127.0.0.1:{read('config').get('port') or read('default.config').get('port', 3000)}"
     return cfg, sect(read("secret"))
+
+
+def tripmail_jobs(cfg, dry=False):
+    """Where this run says how its jobs went (data/jobs-tripmail.json, read by Cairn); a config without data_dir
+    (the tests') writes nowhere."""
+    return Jobs(REPO / cfg.get("data_dir", "data") / "jobs-tripmail.json", dry or not cfg.get("data_dir"))
 
 
 def load_reference(cfg):
@@ -1037,7 +1045,18 @@ def run(args, cfg, sec):
                     except Exception as e:  # Cairn down: suggestions without it
                         log(f"no history for suggestions: {e!r}")
                         return ""
-                docs.suggest(work, now(), lambda prompt: tripdocs.ask_claude(prompt, claude, model), history)
+                jobs = tripmail_jobs(cfg, args.dry_run)
+
+                def ask(prompt):  # how it went, for Cairn's health page (a login that ran out went unseen for weeks)
+                    what = "Trip-doc suggestions by Claude (tripmail)"
+                    try:
+                        out = tripdocs.ask_claude(prompt, claude, model, token=sec.get("claude_token", ""))
+                    except Exception as e:
+                        jobs.mark("suggestions", what, e, fix_for(e))
+                        raise
+                    jobs.mark("suggestions", what)
+                    return out
+                docs.suggest(work, now(), ask, history)
         finally:
             if not args.dry_run:
                 save_state(work)
@@ -1160,7 +1179,7 @@ def main(argv=None):
     p.add_argument("--query", help="history: a Gmail search instead of all travel mail (from:couchsurfing.com OR ...)")
     p.add_argument("--rescan-days", type=int, metavar="N", help="read all matching mail of the last N days again")
     args = p.parse_args(argv)
-    sec = {}
+    cfg, sec = {}, {}
     try:
         cfg, sec = load_config()
         if args.command == "calendars":
@@ -1175,8 +1194,12 @@ def main(argv=None):
             with open(home() / "run.lock", "w") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 history(args, cfg, sec) if args.command == "history" else run(args, cfg, sec)
+                if args.command == "run":
+                    tripmail_jobs(cfg, args.dry_run).mark("run", "tripmail's hourly run")
     except Exception as e:
         log(f"FAILED: {e!r}")
+        if args.command == "run":
+            tripmail_jobs(cfg, args.dry_run).mark("run", "tripmail's hourly run", e)
         traceback.print_exc()
         try:
             send_discord("**tripmail** failed on mini\n```\n" + traceback.format_exc()[-1700:] + "\n```", sec)

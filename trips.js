@@ -15,7 +15,7 @@ const { awayNights } = require('./stats');
 const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
 const WORK = /conferen|congress|symposi|workshop|summit|seminar|colloqui|summer school|winter school|meeting|kick-?off|defen[cs]e|viva|keynote|invited talk|panel|committee|review|project|hackathon|expo\b|trade fair|training|course\b|lecture|visit to|site visit|retreat|plenary/i;
 const LIVED_KM = 25;  // a stay this close to where you lived then is at home
-const MIN_DAYS = 3, MAX_REST_DAYS = 2, MAX_FLOWN_DAYS = 90, MOVE_KM = 1, ROAD_KM = 10, HOP_KM = 2, CAR_HOP_KM = 5, WALK_KMH = 7, PICKUP_KM = 30, AT_CAR_KM = 5, ROAD_MAX_KM = 900, CAR_KMH = 140, FERRY_KM = 20, ROAD_V = 2;
+const MIN_DAYS = 3, MAX_REST_DAYS = 2, MAX_FLOWN_DAYS = 90, ABROAD_GAP_DAYS = 31, ABROAD_KM = 800, MOVE_KM = 1, ROAD_KM = 10, HOP_KM = 2, CAR_HOP_KM = 5, WALK_KMH = 7, PICKUP_KM = 30, AT_CAR_KM = 5, ROAD_MAX_KM = 900, CAR_KMH = 140, FERRY_KM = 20, ROAD_V = 2;
 const regionName = (() => {
   try { const n = new Intl.DisplayNames(['en'], { type: 'region' }); return cc => { try { return n.of(cc); } catch (_) { return cc; } }; } catch (_) { return cc => cc; }
 })();
@@ -78,7 +78,7 @@ function create({ towns, cities, days, flights, airports, groundTrips, stays, ac
     const fl = flights(), gt = groundTrips(), st = stays(), acts = activities(), ph = photos();
     // (a stay's or a trip's dates changed, as well as how many there are)
     const sig = list => { let h = 0; for (const x of list) for (const v of [x.start, x.end, x.date, x.lat]) { const t = String(v ?? ''); for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; } return h; };
-    const key = [fl.length, gt.length, st.length, acts.length, ph.length, acts[0]?.id, st[st.length - 1]?.id, (calendar() || []).length, sig(st), sig(gt), sig(fl), JSON.stringify(lived() || [])].join('|');
+    const key = [fl.length, gt.length, st.length, acts.length, ph.length, acts[0]?.id, st[st.length - 1]?.id, (calendar() || []).length, sig(st), sig(gt), sig(fl), JSON.stringify(lived() || []), new Date().toISOString().slice(0, 10)].join('|');  // the day too: coming flights' gaps (below)
     if (memo.key === key) return memo.list;
     const homeAt = homesBy(grid), ap = airports();
     const cache = new Map(), townOf = (at, city) => {
@@ -117,6 +117,21 @@ function create({ towns, cities, days, flights, airports, groundTrips, stays, ac
         }
         leftOn = null;
       }
+    }
+    // coming trips: landing abroad and flying on within a month from near there (the same city a few days
+    // later, or a town a few hundred km on), with no flight home between: the days between are away too, as nothing else says
+    // so before beds are booked. Only flights to come: the past has Timeline and photos for those days
+    const today = new Date().toISOString().slice(0, 10);
+    const dated = [...fl].filter(f => f.date).sort((a, b) => a.date.localeCompare(b.date));
+    for (let i = 0; i + 1 < dated.length; i++) {
+      const a = dated[i], b = dated[i + 1], A = ap[a.to], B = ap[b.from], d1 = a.date.slice(0, 10), d2 = b.date.slice(0, 10);
+      if (!A || !B || d1 < today || homeAp.has(a.to, a.date) || homeAp.has(b.from, b.date)) continue;
+      const gap = (Date.parse(d2) - Date.parse(d1)) / 864e5;
+      if (gap < 2 || gap > ABROAD_GAP_DAYS || ground.km([A.lat, A.lon], [B.lat, B.lon]) > ABROAD_KM) continue;
+      const t = townOf([A.lat, A.lon]), between = [];
+      for (let d = addDays(d1, 1); d < d2; d = addDays(d, 1)) between.push(d);
+      if (!t || homeAt(d1).cc.has(t.cc) || between.some(d => atHome.has(d))) continue;
+      [d1, ...between, d2].forEach(d => { if (!away.has(d)) mark(d, t.cc); });  // the flights' days too: abroad at either end
     }
     // how many flights, rides, activities and photos each day: a trip's are those of its days (each run is every day
     // from its start to its end)

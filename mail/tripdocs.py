@@ -23,6 +23,7 @@ Google access: OAuth "Desktop app" client (google_client.json) and a refresh tok
 """
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -1131,10 +1132,12 @@ def _plain(md):
     return re.sub(r"Booking code: [^|\n]*", "", re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", md))
 
 
-def ask_claude(prompt, claude="claude", model="sonnet", timeout=600):
-    """Claude's answer to prompt, from the Claude Code CLI signed in on this Mac, with no tools."""
+def ask_claude(prompt, claude="claude", model="sonnet", timeout=600, token=""):
+    """Claude's answer to prompt, from the Claude Code CLI with no tools: signed in with token (secret's
+    "claude_token", from `claude setup-token`, good for a year) when given, else with the login on this Mac."""
+    env = {**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": token} if token else None
     r = subprocess.run([claude, "-p", "--model", model, "--tools", "", "--no-session-persistence"], input=prompt,
-                       capture_output=True, text=True, timeout=timeout)
+                       capture_output=True, text=True, timeout=timeout, env=env)
     if r.returncode or not r.stdout.strip():
         raise RuntimeError(f"claude failed ({r.returncode}): {(r.stdout or r.stderr).strip()[-300:]}")
     return r.stdout

@@ -40,6 +40,20 @@ test('nights without a bed are missing, unless an open to-do is about them', asy
   assert.ok(covered.missing.find(m => m.kind === 'stay').todo);
 });
 
+test('a long flight\'s nights are on board, and a flight in a run of nights without a bed parts it by town', async () => {
+  airports.QLA = { lat: 34.0, lon: -118.4, city: 'Quill Harbor', tz: 'America/Los_Angeles' };  // made-up airports and towns
+  airports.QHK = { lat: 22.3, lon: 113.9, city: 'Jade Bay', tz: 'Asia/Hong_Kong' };
+  airports.QHA = { lat: 20.0, lon: 110.3, city: 'Palm Cove', tz: 'Asia/Shanghai' };
+  const flights = d => [{ id: 1, date: `${d} 22:45:00`, from: 'QLA', to: 'QHK', duration: '15:45', flight_number: 'QQ1' },  // lands two days on
+    { id: 2, date: `${dayAfter(d, 3)} 14:00:00`, from: 'QHK', to: 'QHA', duration: '01:35', flight_number: 'QQ2' },
+    { id: 3, date: `${dayAfter(d, 4)} 10:00:00`, from: 'QHA', to: 'QLA', duration: '12:00', flight_number: 'QQ3' }];
+  const done = () => ['QQ1', 'QQ2', 'QQ3'].map(n => ({ title: `check in ${n}`, notes: '', status: 'done', checklist: [] }));
+  const [t] = await make({ flights, todos: done }).p.coming({ withForecast: false });
+  assert.deepStrictEqual(t.missing.filter(m => m.kind === 'stay').map(m => m.text.replace(/ from .*/, '')), ['Book a place to stay in Jade Bay: 1 night', 'Book a place to stay in Palm Cove: 1 night']);
+  ['QLA', 'QHK', 'QHA'].forEach(c => delete airports[c]);
+});
+const dayAfter = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+
 test('prices in their many spellings', () => {
   assert.deepStrictEqual(parsePrice('43.50€'), { amount: 43.5, currency: 'EUR' });
   assert.deepStrictEqual(parsePrice('€ 1.234,50'), { amount: 1234.5, currency: 'EUR' });

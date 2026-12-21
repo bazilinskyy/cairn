@@ -525,6 +525,25 @@ def test_a_city_with_two_airports_names_the_airport():
         ("E1", "✈️ FD1234: Bangkok - Udon Thani", "✈️ FD1234: Bangkok DMK - Udon Thani")]  # not the past, not trains
 
 
+def test_jobs_keep_when_a_failure_began_and_say_how_to_fix_a_login():
+    import tempfile
+    from jobs import Jobs, fix_for, CLAUDE_FIX
+    path = tripmail.Path(tempfile.mkdtemp()) / "jobs-tripmail.json"
+    jobs = Jobs(path)
+    err = RuntimeError("claude failed (1): Failed to authenticate: OAuth session expired and could not be refreshed")
+    assert fix_for(err) == CLAUDE_FIX and fix_for(RuntimeError("timed out")) == ""
+    jobs.mark("suggestions", "Suggestions", err, fix_for(err))
+    since = tripmail.json.loads(path.read_text())["suggestions"]["since"]
+    tripmail.time.sleep(0.01)
+    jobs.mark("suggestions", "Suggestions", err, fix_for(err))
+    j = tripmail.json.loads(path.read_text())["suggestions"]
+    assert j["since"] == since and j["ok"] is False and "setup-token" in j["fix"]
+    jobs.mark("suggestions", "Suggestions")
+    assert tripmail.json.loads(path.read_text())["suggestions"]["ok"] is True
+    Jobs(path, dry=True).mark("suggestions", "Suggestions", err)  # a dry run writes nothing
+    assert tripmail.json.loads(path.read_text())["suggestions"]["ok"] is True
+
+
 if __name__ == "__main__":
     tests = [f for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f) and hasattr(f, "__code__")]
     for t in tests:

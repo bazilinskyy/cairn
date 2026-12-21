@@ -1009,11 +1009,33 @@ async function nearKnown(name, near, known) {
   return await geocode(name, [t.lat, t.lon], KNOWN_KM) || [t.lat, t.lon];
 }
 
-async function place(trip, flights, trips, airports, known = () => null) {
+// Where you slept: the bed of the night before day ('before': the one you leave that day) or of the night of day
+// ('night': the one you arrive at), as [lat, lon]; null when none or several places
+const BED_KM = 60;  // a stop the map puts further than this from that bed, and not a town, is taken to be the bed's
+function bedOn(stays, day, which) {
+  if (!day) return null;
+  const hit = (stays || []).filter(s => s.what !== 'car' && s.lat != null && s.start && s.end && s.end > s.start
+    && (which === 'before' ? s.start < day && day <= s.end : s.start <= day && day < s.end));
+  const spots = [...new Map(hit.map(s => [`${(+s.lat).toFixed(2)},${(+s.lon).toFixed(2)}`, [+s.lat, +s.lon]])).values()];
+  return spots.length === 1 ? spots[0] : null;
+}
+
+async function place(trip, flights, trips, airports, known = () => null, stays = []) {
   const near = startNear(trip, flights, trips, airports);
   let a = at(trip, 'from'), b = at(trip, 'to');
-  if (!a) a = await nearKnown(trip.from, near, known) || await geocode(trip.from, near, near ? START_KM : null);  // with no trip just before: the best known place
-  if (!b) b = await nearKnown(trip.to, a || near, known) || await geocode(trip.to, a || near, a || near ? LEG_KM : null);
+  // a stop the map does not know, or finds far off ("12 Elm Road", "Rosehip Hotel": a street and a hotel, no town):
+  // your bed of the night before it leaves, or of the night it arrives. A town's name is trusted (a day trip)
+  const town = name => !!known((name || '').replace(/\s*\(.*?\)/g, '').split('/')[0].trim());
+  const bedFrom = bedOn(stays, (trip.date || '').slice(0, 10), 'before'), bedTo = bedOn(stays, (trip.arrival || trip.date || '').slice(0, 10), 'night');
+  const beds = [];
+  const byBed = (end, p, bed) => {
+    if (!bed || (p && (town(trip[end]) || km(p, bed) <= BED_KM)) || (bedFrom && bedTo && km(bedFrom, bedTo) < 1)) return p;
+    beds.push(end);
+    return bed;
+  };
+  if (!a) a = byBed('from', await nearKnown(trip.from, near, known) || await geocode(trip.from, near, near ? START_KM : null), bedFrom);  // with no trip just before: the best known place
+  if (!b) b = byBed('to', await nearKnown(trip.to, a || near, known) || await geocode(trip.to, a || near, a || near ? LEG_KM : null), bedTo);
+  if (beds.length) trip.bed_ends = beds;
   if (!b && !at(trip, 'from')) {  // no destination near the departure: the departure may be a namesake, trust the destination
     b = await geocode(trip.to, null, null);
     if (b) a = await geocode(trip.from, b, LEG_KM);
@@ -1126,6 +1148,36 @@ async function route(trip, clues = null) {
 // Where a stay is: near where the rest of your data (flights, trains, photos, activities, Timeline: `seen`, points
 // [lat, lon] on its days) puts you then; with none of that, near your last arrival before it; else the biggest place of
 // that name ("Beijing" the city, not a village called Beijing).
+// A hotel, hostel or flat by its own name ("Rosehip Garden Hotel Larchford") within maxKm of its town: its own spot on
+// the map rather than the town's middle. The names must share their own words (not "hotel", "homestay", the town's):
+// "Garden Sky Hotel" is not "Rosehip Garden Hotel". Null when the map does not know it.
+const HOTEL_WORDS = new Set(('hotel hotels hostel hostels homestay homestays guesthouse guest house houses apartment apartments apartamento ' +
+  'apartamentos appartement flat flats studio studios resort resorts inn motel villa villas residence residences suite suites ' +
+  'boutique bnb room rooms spa the and lodge camping campsite pension pensione albergo casa khach san nha nghi co so by at of ' +
+  'de del la le los las da do di').split(' '));
+const hotelWords = (name, town = '') => {
+  const own = new Set(norm(town).split(/[^a-z0-9]+/));
+  return new Set(norm(name).replace(/'s\b/g, '').split(/[^a-z0-9]+/).filter(w => (w.length > 2 || /\d/.test(w)) && !HOTEL_WORDS.has(w) && !own.has(w)));
+};
+function sameHotel(name, other, town = '') {
+  const h = hotelWords(name, town), f = hotelWords(other, town);
+  const shared = [...f].filter(w => h.has(w)).length;
+  return f.size > 0 && shared >= Math.ceil(f.size / 2) && shared >= Math.min(2, h.size);
+}
+async function hotelAt(hotel, near, town = '', maxKm = 30) {
+  if (!hotel || !near) return null;
+  const p = new URLSearchParams({ q: hotel, limit: '10', lat: near[0], lon: near[1], zoom: '12', location_bias_scale: '0.2' });
+  p.append('osm_tag', 'tourism');
+  const d = await getJSON(`${PHOTON}?${p}`);
+  const hit = (d.features || []).map(f => ({ name: f.properties?.name || '', at: [f.geometry.coordinates[1], f.geometry.coordinates[0]] }))
+    .find(f => km(f.at, near) <= maxKm && sameHotel(hotel, f.name, town));
+  return hit ? hit.at : null;
+}
+// stays placed before hotels were looked up by name: once more (SPOT_V), from where they are. Only a booking email's
+// stays (no source): elsewhere "hotel" can be a host's name, and a stay from an export or put by hand has its own spot
+const SPOT_V = 1;
+const byHotel = stay => !stay.source && stay.what !== 'car' && !!stay.hotel;
+
 async function placeStay(stay, flights, trips, airports, seen = []) {
   const ap = /^[A-Z]{3}$/.test(stay.place || '') && airports[stay.place];  // a car picked up at an airport, by its code
   if (ap) { [stay.lat, stay.lon] = [ap.lat, ap.lon]; return; }
@@ -1140,6 +1192,13 @@ async function placeStay(stay, flights, trips, airports, seen = []) {
   const at = p || there;
   if (at) [stay.lat, stay.lon] = at;
   else stay.unplaced = true;
+  if (at && byHotel(stay)) await placeHotel(stay);
+  stay.spot_v = SPOT_V;
+}
+// a placed stay moved to its hotel's own spot when the map knows it near where it is
+async function placeHotel(stay) {
+  const h = await hotelAt(stay.hotel, [stay.lat, stay.lon], stay.place);
+  if (h) { [stay.lat, stay.lon] = h; stay.spot = 'hotel'; }
 }
 
 // Look up every trip that still needs it, oldest first (so earlier trips give later ones their starting point),
@@ -1166,7 +1225,7 @@ async function enrich(store, log = console.log) {
     if (backoff.get(trip)?.until > Date.now()) { later = true; continue; }
     try {
       if ((!at(trip, 'from') || !at(trip, 'to')) && !trip.unplaced) {
-        await place(trip, store.flights(), store.trips, store.airports(), store.known);
+        await place(trip, store.flights(), store.trips, store.airports(), store.known, store.stays);
         if (trip.unplaced) log(`[ground] could not place ${trip.date} ${trip.from} - ${trip.to}`);
         store.save();
       }
@@ -1250,6 +1309,18 @@ async function enrich(store, log = console.log) {
       return { later: true };  // a service down: the pass again in a while
     }
   }
+  for (const stay of [...(store.stays || [])]) {  // placed before hotels were looked up by name
+    if (stay.lat == null || !byHotel(stay) || stay.spot || (stay.spot_v || 0) >= SPOT_V || !store.stays.includes(stay)) continue;
+    try {
+      await placeHotel(stay);
+      if (stay.spot) log(`[ground] stay ${stay.start} ${stay.place}: at ${stay.hotel} now`);
+      stay.spot_v = SPOT_V;
+      store.saveStays();
+    } catch (e) {
+      log(`[ground] lookups paused: ${e.message}`);
+      return { later: true };
+    }
+  }
   return { later };
 }
 
@@ -1257,11 +1328,12 @@ async function enrich(store, log = console.log) {
 // A stay's place changed: where it is is looked up again. Only its country: the same, unless the spot already lies in
 // that country (inCountry(lat, lon, country): the name put right, as a region's name to its country's code)
 function forgetStay(stay, changes, inCountry = () => false) {
-  if ('lat' in changes) return;
+  if ('lat' in changes) { stay.spot_v = SPOT_V; delete stay.spot; return; }  // put by hand: no hotel lookup moves it
   const changed = k => k in changes && changes[k] !== stay[k];
-  if (changed('place') || (changed('country') && !(stay.lat != null && inCountry(stay.lat, stay.lon, changes.country)))) {
-    delete stay.lat, delete stay.lon, delete stay.unplaced;
-  }
+  if (changed('place') || (changed('country') && !(stay.lat != null && inCountry(stay.lat, stay.lon, changes.country)))
+    || (changed('hotel') && stay.spot)) {  // at the old hotel's spot: the town again, then the new one's
+    delete stay.lat, delete stay.lon, delete stay.unplaced, delete stay.spot, delete stay.spot_v;
+  } else if (changed('hotel')) delete stay.spot_v;  // a name the map may know: looked up once more
 }
 
 // Fields a change of station (or of its coordinates) makes stale
@@ -1273,7 +1345,7 @@ function forget(trip, changes) {
   if ('stops' in changes && JSON.stringify(changes.stops || []) !== JSON.stringify(trip.stops || [])) delete trip.stops_at;
   const moved = ['from', 'to', 'from_lat', 'from_lon', 'to_lat', 'to_lon', 'mode', 'date']
     .some(k => k in changes && changes[k] !== trip[k]) || ('stops' in changes && !trip.stops_at);
-  if (moved) delete trip.unplaced, delete trip.path, delete trip.path_source, delete trip.route_v, delete trip.ports, delete trip.via;
+  if (moved) delete trip.unplaced, delete trip.bed_ends, delete trip.path, delete trip.path_source, delete trip.route_v, delete trip.ports, delete trip.via;
 }
 
 // A bike route through the points ([lat, lon], in order) along OpenStreetMap's roads and paths: { path, km }, or null
@@ -1283,4 +1355,4 @@ async function bikeRoute(points) {
   return route ? { path: route.geometry.coordinates.map(([lon, lat]) => [lat, lon]), km: route.distance / 1000 } : null;
 }
 
-module.exports = { ROUTE_VERSION, offTrack, bestPorts, waterRoute, toPorts, ferryLines, setRailCache, shortestRail, railGap, railOverpass, viaPoints, trackPoints, driveHours, bikeRoute, setCoast, km, decode, encode, simplify, plausible, gappy, planTime, startNear, forget, forgetStay, enrich, pick, similar, geocode, placeStay };
+module.exports = { ROUTE_VERSION, offTrack, bestPorts, waterRoute, toPorts, ferryLines, setRailCache, shortestRail, railGap, railOverpass, viaPoints, trackPoints, driveHours, bikeRoute, setCoast, km, decode, encode, simplify, plausible, gappy, planTime, startNear, forget, forgetStay, enrich, pick, similar, geocode, placeStay, sameHotel, hotelAt, bedOn, place };

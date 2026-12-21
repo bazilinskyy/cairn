@@ -18,7 +18,7 @@ const dayOf = t => {
   return d;
 };
 
-function create({ file, keys, more = () => [], log = console.log }) {
+function create({ file, keys, more = () => [], log = console.log, on = () => true, report = () => {} }) {
   let data = null, running = false;
   const load = () => {
     if (!data) { try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { data = { scrobbles: [] }; } }
@@ -44,7 +44,7 @@ function create({ file, keys, more = () => [], log = console.log }) {
   // the scrobbles since the last one kept (all of them the first time), newest page first
   function sync() {
     const { key, user } = keys();
-    if (running || !key || !user) return;
+    if (running || !key || !user || !on()) return;
     running = true;
     (async () => {
       const d = load();
@@ -67,9 +67,11 @@ function create({ file, keys, more = () => [], log = console.log }) {
         d.last_sync = new Date().toISOString();
         delete d.error;
         if (got.length) log(`[lastfm] ${got.length} new scrobbles, ${d.scrobbles.length} in all`);
+        report(null);
       } catch (e) {
         d.error = e.message;
         log(`[lastfm] ${e.message}`);
+        report(e);
         if (got.length) d.scrobbles = [...d.scrobbles, ...got].sort((a, b) => a[0] - b[0]);  // the pages read are kept (newest first: no gaps when the rest comes)
       }
       save();
@@ -143,7 +145,7 @@ function create({ file, keys, more = () => [], log = console.log }) {
     return days;
   }
 
-  const status = () => { const d = load(), k = keys(); return { configured: !!(k.key && k.user), user: d.user || k.user || '', scrobbles: d.scrobbles.length, last_sync: d.last_sync || '', error: d.error || '' }; };
+  const status = () => { const d = load(), k = keys(); return { configured: !!(k.key && k.user), off: !on(), user: d.user || k.user || '', scrobbles: d.scrobbles.length, last_sync: d.last_sync || '', error: d.error || '' }; };
   // the plays between two times (unix seconds), as they are kept: [[unix, artist, track]]
   function between(from, to) {
     top();

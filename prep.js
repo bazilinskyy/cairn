@@ -13,6 +13,22 @@ const CLIMB_KM = 40, SAVED_KM = 30;
 const ALERT_AT = 7 * 60 + 30;  // every morning at 07:30
 const norm = s => (s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const dayAdd = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+// the day a flight lands, in its arrival airport's time: its local departure, its duration and the two airports' zones
+// (22:45 from Los Angeles, 15:45 h: two days later in Hong Kong); null without a duration or a zone
+const offsetAt = (tz, ms) => {  // the zone's offset from UTC at that moment, in ms
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`) - Math.floor(ms / 60000) * 60000;
+};
+function landsOn(f, ap) {
+  const m = /^(\d+):(\d\d)/.exec(f.duration || ''), a = ap[f.from]?.tz, b = ap[f.to]?.tz, dep = /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(f.date || '');
+  if (!m || !a || !b || !dep) return null;
+  try {
+    const local = Date.parse(f.date.slice(0, 16).replace(' ', 'T') + ':00Z');
+    const utc = local - offsetAt(a, local - offsetAt(a, local)), at = utc + (+m[1] * 60 + +m[2]) * 60000;
+    return new Date(at + offsetAt(b, at)).toISOString().slice(0, 10);
+  } catch (_) { return null; }  // a zone this Node does not know
+}
 // "Mon 11 Jan", as the trip pages write days (the alerts and to-dos read the same)
 const dayName = d => new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
@@ -89,9 +105,20 @@ function create({ trips, flights, airports, stays, groundTrips, climbs, saved = 
         prev = f;
       }
 
-      // nights without a bed: from the first night to the last, not on a flight or a night train
-      const overnight = new Set([...fl.filter(f => f.date.slice(11, 13) >= '18' || f.date.slice(11, 13) < '04').map(f => f.date.slice(0, 10)),
-        ...gt.filter(x => x.arrival && x.arrival.slice(0, 10) > x.date.slice(0, 10)).map(x => x.date.slice(0, 10))]);
+      // nights without a bed: from the first night to the last, not on a flight or a night train. A flight's nights are
+      // from its day until the day it lands (two across the Pacific); one with no duration or zone: one leaving in the
+      // evening or at night
+      const lands = new Map(fl.map(f => [f, landsOn(f, ap)]));
+      const overnight = new Set([...fl.flatMap(f => {
+        const dep = f.date.slice(0, 10), arr = lands.get(f);
+        if (!arr) return f.date.slice(11, 13) >= '18' || f.date.slice(11, 13) < '04' ? [dep] : [];
+        const out = [];
+        for (let d = dep; d < arr && out.length < 3; d = dayAdd(d, 1)) out.push(d);
+        return out;
+      }), ...gt.filter(x => x.arrival && x.arrival.slice(0, 10) > x.date.slice(0, 10)).map(x => x.date.slice(0, 10))]);
+      // where you are on a night: where the last flight landed by then (a flight in the middle of a run of nights
+      // without a bed parts it: one town, then the next)
+      const whereOn = d => fl.filter(f => (lands.get(f) || f.date.slice(0, 10)) <= d && !home.has(f.to)).pop()?.to;
       const firstArrival = fl.find(f => !home.has(f.to)) || gt[0];
       const lastLeaving = [...fl].reverse().find(f => home.has(f.to));
       const from = firstArrival ? firstArrival.date.slice(0, 10) : t.start, until = lastLeaving ? lastLeaving.date.slice(0, 10) : t.end;
@@ -99,13 +126,12 @@ function create({ trips, flights, airports, stays, groundTrips, climbs, saved = 
       for (let d = from; d < until; d = dayAdd(d, 1)) {
         if (d < today) continue;
         if (beds.some(s => s.start <= d && (s.end || s.start) > d) || overnight.has(d)) continue;
-        const g = gaps[gaps.length - 1];
-        if (g && dayAdd(g.to, 1) === d) g.to = d; else gaps.push({ from: d, to: d });
+        const g = gaps[gaps.length - 1], where = whereOn(d);
+        if (g && dayAdd(g.to, 1) === d && g.where === where) g.to = d; else gaps.push({ from: d, to: d, where });
       }
       for (const g of gaps) {
         const nights = (Date.parse(g.to) - Date.parse(g.from)) / 864e5 + 1;
-        const where = (fl.filter(f => f.date.slice(0, 10) <= g.from && !home.has(f.to)).pop()?.to);
-        const town = where ? ap[where]?.city : (t.towns[0]?.name || t.name);
+        const town = g.where ? spelt(ap[g.where]?.city) : (t.towns[0]?.name || t.name);
         add('stay', `prep|stay|${t.id}|${g.from}`, `Book a place to stay in ${town}: ${nights} night${nights > 1 ? 's' : ''} from ${dayName(g.from)}`, dayAdd(g.from, -30), { from: g.from, to: g.to, town });
       }
 

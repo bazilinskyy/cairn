@@ -510,6 +510,12 @@ async function renderHealth() {
     `<button class="btn ${st.host ? 'btn-primary' : 'btn-ghost'}" data-keep="${st.id}">Keep this one</button></div>`;
   const fine = key => `<button class="btn btn-ghost" data-fine="${escapeHTML(key)}" title="Fine as it is">Fine</button>`;
   let html = '<p class="subtitle">What looks wrong in your data, each with a fix. "Fine" sets it aside for good.</p>';
+  const when = t => `${fmtDate(new Date(t).toISOString().slice(0, 10))} ${new Date(t).toTimeString().slice(0, 5)}`;
+  if (d.jobs?.length) html += `<h3 class="sugg-title">Background jobs that keep failing (${d.jobs.length})</h3><div class="sugg-group">${d.jobs.map(x =>
+    `<div class="sugg" data-key="${escapeHTML(x.key)}"><div class="pics"><span class="pic-icon">⚠️</span></div>` +
+    `<div><b>${escapeHTML(x.what)}</b><small>failing since ${when(x.since)}${x.last_ok ? ` · last worked ${when(x.last_ok)}` : ''}</small>` +
+    `<small class="health-error">${escapeHTML(x.error || '')}</small>${x.fix ? `<small>Fix: ${escapeHTML(x.fix)}</small>` : ''}</div>` +
+    `<div class="acts">${fine(x.key)}</div></div>`).join('')}</div>`;
   if (d.photoJobs?.length) html += `<h3 class="sugg-title">Photo jobs that failed (${d.photoJobs.length})</h3><div class="sugg-group">${d.photoJobs.map(x =>
     `<div class="sugg" data-key="${escapeHTML(x.key)}"><div class="pics"><span class="pic-icon">⚠️</span></div>` +
     `<div><b>${escapeHTML(x.what)}</b><small>${fmtDate(new Date(x.at).toISOString().slice(0, 10))} ${new Date(x.at).toTimeString().slice(0, 5)}` +
@@ -561,7 +567,7 @@ async function renderHealth() {
         `<button class="btn btn-ghost" data-drop-flight="${f.id}" title="Delete this flight">✕</button></div>`).join('')}</div>` +
       `<div class="acts">${fine(x.key)}</div></div>`).join('')}` +
       (clashes.length > HEALTH_PAGE ? `<small class="sp-note">… and ${clashes.length - HEALTH_PAGE} more after these.</small>` : '') + '</div>';
-  if (!d.copies && !d.twice.length && !bases.length && !d.unplaced.length && !d.straight.length && !d.flights.length && !clashes.length && !d.photoJobs?.length) html += '<p class="subtitle">Nothing looks wrong. 🎉</p>';
+  if (!d.copies && !d.twice.length && !bases.length && !d.unplaced.length && !d.straight.length && !d.flights.length && !clashes.length && !d.photoJobs?.length && !d.jobs?.length) html += '<p class="subtitle">Nothing looks wrong. 🎉</p>';
   box.innerHTML = html;
   const gone = el => { el.remove(); };
   const put = (url, body, method = 'PUT') => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(r => r.json());

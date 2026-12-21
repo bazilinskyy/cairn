@@ -173,3 +173,13 @@ test('the years you lived elsewhere: that country is home then, its airports are
   assert.deepStrictEqual(out.map(t => [t.start, t.end, t.name]), [['2011-05-01', '2011-05-04', 'Netherlands']], 'from Lisbon to Eindhoven and back: a trip');
   assert.strictEqual(store({ lived: lisbon, points: [{ at: [38.72, -9.14], day: '2013-03-01' }, { at: [38.72, -9.14], day: '2013-03-02' }, { at: [38.72, -9.14], day: '2013-03-03' }] }).list().length, 1, 'after you moved away: a trip again');
 });
+
+test('coming flights abroad: landing and flying on from near there within a month is one trip; in the past it is not', () => {
+  airports.LSX = { lat: 38.8, lon: -9.2, city: 'Lisbon' };  // a made-up second airport by Lisbon
+  const legs = year => [{ id: 1, date: `${year}-03-01 10:00`, from: 'LSX', to: 'LIS' }, { id: 2, date: `${year}-03-06 18:00`, from: 'LIS', to: 'LSX' }];
+  const coming = store({ flights: legs(2099) }).list();
+  assert.deepStrictEqual(coming.map(t => [t.start, t.end]), [['2099-03-01', '2099-03-06']]);
+  const past = store({ flights: legs(2020), points: ['2020-03-01', '2020-03-06'].map(day => ({ at: [38.72, -9.14], day })) }).list();  // Timeline and photos say where you were
+  assert.deepStrictEqual(past.map(t => [t.start, t.end]).sort(), [['2020-03-01', '2020-03-01'], ['2020-03-06', '2020-03-06']]);
+  delete airports.LSX;
+});
