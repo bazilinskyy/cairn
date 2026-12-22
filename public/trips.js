@@ -132,7 +132,7 @@ async function renderComing() {
   const box = document.getElementById('coming-trips');
   const list = await loadComing(true);
   if (!box || !list.length) return;
-  box.innerHTML = `<div class="chart-section"><h3>Coming trips</h3>${list.map(t => prepBlock(t, true)).join('')}` +
+  box.innerHTML = `<div class="chart-section"><h3>Coming trips <a class="sp-link inline" style="font-size:13px;font-weight:400" href="/today" title="Today and tomorrow with booking codes and addresses, for your phone; opens without a connection">📱 Today page</a></h3>${list.map(t => prepBlock(t, true)).join('')}` +
     '<p class="sp-note">What is booked, and what is still missing: a check-in to-do for a flight (one per journey; done or set aside counts), a bed for every night, the way there and back. ' +
     'Every morning at 07:30 what is missing and not yet a to-do goes to the alerts channel. Weather: Open-Meteo\'s forecast, once the trip is within 16 days.</p></div>';
   hookPrep(box);

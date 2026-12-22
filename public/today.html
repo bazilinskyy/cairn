@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Today · Cairn</title>
+  <meta name="robots" content="noindex">
+  <!-- on the phone's home screen: an app of its own, that opens without a connection (today-sw.js) -->
+  <link rel="manifest" href="/today.webmanifest">
+  <link rel="apple-touch-icon" href="/today-icon.png">
+  <link rel="icon" type="image/png" href="/today-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Today">
+  <meta name="theme-color" content="#f3f5f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d0d1a" media="(prefers-color-scheme: dark)">
+  <!-- nothing from other sites here: all of it has to open offline -->
+  <style>
+    :root { color-scheme: light dark; --bg: #f3f5f9; --card: #fff; --line: #dde3ec; --text: #141b2d; --dim: #59637a; --accent: #0369a1; --warn: #9a4a00; --warnbg: #fff4e5; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0d0d1a; --card: #17172f; --line: #2b2d4d; --text: #e6e8f4; --dim: #a0a5c2; --accent: #4fc3f7; --warn: #ffb74d; --warnbg: #2b2115; } }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font: 17px/1.4 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text);
+      padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px); }
+    main, header, footer { max-width: 560px; margin: 0 auto; }
+    header { margin-bottom: 8px; }
+    h1 { font-size: 22px; line-height: 1.25; }
+    h2 { font-size: 19px; margin: 24px 0 8px; display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 12px; }
+    h2 small { white-space: nowrap; }
+    h2 small, .dim { color: var(--dim); font-size: 15px; font-weight: 400; }
+    a { color: var(--accent); }
+    .status { color: var(--dim); font-size: 14px; }
+    .status.warn { color: var(--warn); }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; overflow-wrap: anywhere; }
+    .card.past { opacity: .55; }
+    .card .when { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .card b { font-weight: 650; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .btn { font: inherit; font-size: 15px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text);
+      display: inline-flex; align-items: center; gap: 6px; text-decoration: none; cursor: pointer; text-align: left; }
+    .btn code { font: 600 16px ui-monospace, Menlo, monospace; letter-spacing: .04em; user-select: all; -webkit-user-select: all; }
+    .btn:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .warnbox { background: var(--warnbg); color: var(--warn); border-color: transparent; }
+    ul { list-style: none; }
+    li + li { margin-top: 6px; }
+    details { background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 8px; }
+    summary { padding: 12px 14px; min-height: 44px; cursor: pointer; }
+    details > div { padding: 0 10px 4px; }
+    details .card { background: var(--bg); }
+    details .btn { background: var(--card); }
+    footer { margin-top: 28px; color: var(--dim); font-size: 14px; }
+    footer p { margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <header><h1 id="title">Today</h1><p class="status" id="status" role="status">Loading…</p></header>
+  <main id="days"></main>
+  <footer>
+    <p id="offline-note"></p>
+    <p><a class="btn" href="/trips">Open Cairn</a> <button class="btn" id="forget" type="button">Remove the copy on this device</button></p>
+  </footer>
+  <script src="/today.js"></script>
+</body>
+</html>

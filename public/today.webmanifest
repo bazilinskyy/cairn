@@ -1,0 +1,10 @@
+{
+  "name": "Cairn Today",
+  "short_name": "Today",
+  "start_url": "/today",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [{ "src": "/today-icon.png", "sizes": "512x512", "type": "image/png" }]
+}

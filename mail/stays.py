@@ -24,6 +24,7 @@ class Stay:
     price: str = ""    # like the docs: "99€", "770 MYR"
     link: str = ""
     hotel: str = ""    # the hotel's, hostel's or flat's own name, when the email gives it
+    address: str = ""  # its street address, when the email gives it
 
 
 TYPES = [("Hostel", r"hostel|\bdorm|\bbed in\b|capsule"),
@@ -123,6 +124,12 @@ def _name(text):
     return name if 1 < len(name) <= 80 and not re.search(r"(?i)\b(?:your booking|confirmed|reservation)\b", name) else ""
 
 
+def _street(address, place):
+    """An address without the parts it leaves empty ("Street 1, Town, , Country"); "" when it says only the town."""
+    parts = [p.strip() for p in address.split(",") if p.strip()]
+    return ", ".join(parts) if set(parts[:-1]) - {place} else ""
+
+
 def _booking(subject, lines, html, received):
     text = "\n".join(lines)
     confirmed = re.search(r"Your (?:booking|[a-z]+) in (.+?) is confirmed", text)  # "Your apartment in Lagos is confirmed"
@@ -133,8 +140,11 @@ def _booking(subject, lines, html, received):
         or _after(lines, r"Confirmation(?=\s*:)")  # the newer layout (partner offers): "Confirmation: 1111222233334444555"
     name = re.sub(r"^.*?(?:confirmed at|cancell?ed for)\s+", "", subject)
     # the hotel's address: "Street 1, Town, 1000, Country", not a room's description that has commas and a number too
-    address = next((l for l in lines if l.count(",") >= 3 and re.search(r"\d", l) and l != name and "expecting you" not in l
-                    and len(l.rsplit(",", 1)[-1].split()) <= 4 and not re.search(r"(?i)\b(?:views?|bathroom|featur\w+|offers|bed)\b", l)), "")
+    like = [l for l in lines if l.count(",") >= 3 and l != name and "expecting you" not in l
+            and len(l.rsplit(",", 1)[-1].split()) <= 4 and not re.search(r"(?i)\b(?:views?|bathroom|featur\w+|offers|bed)\b", l)]
+    # one without a number ("Some Hamlet, Town, , Country") only when it names the town
+    address = next((l for l in like if re.search(r"\d", l)), "") or \
+        next((l for l in like if confirmed and f", {confirmed.group(1)}," in l), "")
     parts = [p.strip() for p in address.split(",")]
     place = confirmed.group(1) if confirmed else (parts[-3] if len(parts) >= 3 else "")
     common = dict(provider="Booking.com", code=code.split()[0] if code else "", place=place,
@@ -143,7 +153,7 @@ def _booking(subject, lines, html, received):
     if cancelled:
         return Stay("cancel", "stay", **common)
     room = next((l for l in lines if re.match(r"(?i)\d+\s.*\b(room|bed|apartment|studio|suite|dorm|house|villa)\b", l)), "")
-    return Stay("booking", "stay", **common, type=type_of(name, room), hotel=_name(name),
+    return Stay("booking", "stay", **common, type=type_of(name, room), hotel=_name(name), address=_street(address, place),
                 price=price(_after(lines, r"Total price") or _after(lines, r"You paid") or _after(lines, r"Price")),
                 link=_link(html, r"^(?:Modify your booking|See confirmation online)", r"booking\.com/(?:tpi_)?confirmation"))
 
@@ -173,7 +183,7 @@ def _airbnb(subject, lines, html, received):
     address = _after(lines, r"Address")
     country = address.rsplit(",", 1)[-1].strip() if "," in address else ""
     return Stay("booking", "stay", place=place.group(1).strip(), country="" if re.search(r"\d", country) else country,
-                start=days[0] if days else None, end=days[1] if len(days) > 1 else None,
+                start=days[0] if days else None, end=days[1] if len(days) > 1 else None, address=address if "," in address else "",
                 type=type_of(next((l for l in lines if re.search(r"(?i)hosted by", l)), "")),
                 price=price(_after(lines, r"Total \(\w+\)") or _after(lines, r"Balance due(?: \(\w+\))?") or _after(lines, r"Amount paid")),
                 **common)
@@ -418,10 +428,11 @@ def _hostelworld(subject, lines, html, received):
     if not code:
         return None
     start, end = _after(lines, r"Check ?In", received), _after(lines, r"Check ?Out", received)
-    country = ""
+    country = address = ""
     info = next((i for i, l in enumerate(lines) if re.fullmatch(r"(?i)booking ?information|boekingsinformatie", l)), None)
     if info is not None and info + 2 < len(lines) and lines[info + 2].count(","):  # name, then "Calle Mayor 1, Madrid, Spain"
-        parts = [p.strip() for p in lines[info + 2].split(",")]
+        address = lines[info + 2]
+        parts = [p.strip() for p in address.split(",")]
         town, country = town or parts[-2], parts[-1]
     old = next((i for i, l in enumerate(lines) if l.startswith("p. ")), None)
     if old:  # the old layout: name, street, town, ..., country, then the phone
@@ -434,7 +445,7 @@ def _hostelworld(subject, lines, html, received):
     if cancelled:
         return Stay("cancel", "stay", **common)
     named = next((n for n, rx in TYPES if re.search(rx, name, re.I)), "Hostel")  # a hostel unless its name says otherwise
-    return Stay("booking", "stay", **common, type=named, hotel=_name(name),
+    return Stay("booking", "stay", **common, type=named, hotel=_name(name), address=address,
                 price=price(_after(lines, r"Total Cost|Totaalbedrag|TOTAL \(taxes included\)|Total(?!\s*Paid)")))
 
 
@@ -455,7 +466,8 @@ def _tripcom(subject, lines, html, received):
     if m.group(2).lower().startswith("cancel"):
         return Stay("cancel", "stay", **common)
     room = next((l for l in lines if re.search(r"(?i)\b(room|bed|dorm|apartment|suite|villa)\b", l) and len(l) < 60), "")
-    return Stay("booking", "stay", **common, type=type_of(m.group(1), room), hotel=_name(m.group(1)), price=_price_after(lines, r"Total"))
+    return Stay("booking", "stay", **common, type=type_of(m.group(1), room), hotel=_name(m.group(1)), address=address,
+                price=_price_after(lines, r"Total"))
 
 
 def _hotelscom(subject, lines, html, received):
@@ -471,7 +483,8 @@ def _hotelscom(subject, lines, html, received):
     if cancelled:
         return Stay("cancel", "stay", **common)
     room = next((l for l in lines if re.search(r"(?i)\b(room|bed|apartment|suite|villa|studio)\b", l) and len(l) < 60), "")
-    return Stay("booking", "stay", **common, type=type_of(booked.group(2), room), hotel=_name(booked.group(2)), price=_price_after(lines, r"Total price"))
+    return Stay("booking", "stay", **common, type=type_of(booked.group(2), room), hotel=_name(booked.group(2)), address=address,
+                price=_price_after(lines, r"Total price"))
 
 
 def _expedia(subject, lines, html, received):

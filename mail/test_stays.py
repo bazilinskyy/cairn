@@ -230,7 +230,17 @@ def test_booking_address_not_a_room_description():
              "The bungalow has 2 rooms, a terrace with garden views, a private bathroom featuring a shower. The unit offers 1 bed.\n"
              "Test Road 5, Testtown, 59000, Vietnam\nCheck-in\nWednesday 30 December 2026\nCheck-out\nThursday 31 December 2026\n"
              "Booking number\n5000000010\nTotal price\nVND 200,000\n")
-    assert (s.place, s.country, s.hotel) == ("Testtown", "Vietnam", "Test Bungalow"), s
+    assert (s.place, s.country, s.hotel, s.address) == ("Testtown", "Vietnam", "Test Bungalow", "Test Road 5, Testtown, 59000, Vietnam"), s
+
+
+def test_booking_address_without_a_number_or_only_the_town():
+    body = ("Confirmation number: 5000000011\nYour booking in Testtown is confirmed.\nTest Lodge\n{}\nCheck-in\nWednesday 30 December 2026\n"
+            "Check-out\nThursday 31 December 2026\nBooking number\n5000000011\nTotal price\nVND 200,000\n")
+    subject = "Thanks! Your booking is confirmed at Test Lodge"
+    s = mail("noreply@booking.com", subject, body.format("Test Hamlet, Test District, Testtown, , Vietnam"))
+    assert (s.address, s.country) == ("Test Hamlet, Test District, Testtown, Vietnam", "Vietnam"), s
+    s = mail("noreply@booking.com", subject, body.format("Testtown, Testtown, , Vietnam"))
+    assert (s.address, s.country) == ("", "Vietnam"), s
 
 
 def test_hotel_names():

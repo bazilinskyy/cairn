@@ -28,7 +28,7 @@ before(async () => {
   fs.copyFileSync(path.join(ROOT, 'activities.js'), path.join(dir, 'activities.js'));
   fs.copyFileSync(path.join(ROOT, 'regions.js'), path.join(dir, 'regions.js'));
   fs.copyFileSync(path.join(ROOT, 'country-lists.json'), path.join(dir, 'country-lists.json'));
-  ['auth.js', 'climbs.js', 'ascents.js', 'efforts.js', 'climbs.json', 'climbs_extra.json', 'photos.js', 'climb_records.json', 'trips.js', 'weather.js', 'stats.js', 'lastfm.js', 'suggestions.js', 'backup.js', 'albums.js', 'things.js', 'todotrips.js', 'prep.js', 'spending.js', 'review.js', 'bases.js', 'books.js', 'uploads.js', 'report.js', 'onthisday.js', 'tripexport.js', 'wallet.js', 'code.js', 'activitypage.js', 'sites.js', 'jobs.js', 'unesco.json', 'parks.json'].forEach(f => fs.copyFileSync(path.join(ROOT, f), path.join(dir, f)));
+  ['auth.js', 'climbs.js', 'ascents.js', 'efforts.js', 'climbs.json', 'climbs_extra.json', 'photos.js', 'climb_records.json', 'trips.js', 'weather.js', 'stats.js', 'lastfm.js', 'suggestions.js', 'backup.js', 'albums.js', 'things.js', 'todotrips.js', 'prep.js', 'spending.js', 'review.js', 'bases.js', 'books.js', 'uploads.js', 'report.js', 'onthisday.js', 'tripexport.js', 'wallet.js', 'code.js', 'activitypage.js', 'sites.js', 'jobs.js', 'todaypage.js', 'unesco.json', 'parks.json'].forEach(f => fs.copyFileSync(path.join(ROOT, f), path.join(dir, f)));
   fs.copyFileSync(path.join(ROOT, 'default.config'), path.join(dir, 'default.config'));
   fs.cpSync(path.join(ROOT, 'public'), path.join(dir, 'public'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'data'));
@@ -94,6 +94,16 @@ test('each tab has its own address: the page there too, an unknown one is not fo
     assert.match(await res.text(), /data-tab="sports"/, p);
   }
   assert.strictEqual((await call('GET', '/nowhere')).status, 404);
+});
+
+test('the Today page: itself, its data, and all it loads its own (it has to open offline)', async () => {
+  const html = await (await call('GET', '/today')).text();
+  assert.match(html, /src="\/today\.js"/);
+  assert.doesNotMatch(html, /(?:src|href)="https?:/);
+  const d = await call('GET', '/api/today');
+  assert.strictEqual(d.headers.get('cache-control'), 'no-store');
+  assert.ok(Array.isArray((await d.json()).trips));
+  for (const p of ['/today-sw.js', '/today.webmanifest', '/today-icon.png']) assert.strictEqual((await call('GET', p)).status, 200, p);
 });
 
 test('the airlines flown: their codes from the flight numbers, the rest from airlines.dat by the code', async () => {

@@ -692,6 +692,8 @@ def sync_stays(state, con, dry=False):
                 s["contrail"] = [None, "cancelled"]  # done: not asked again
             continue
         body = {k: s.get(k) or "" for k in STAY_FIELDS}
+        if s.get("address"):  # only when known: the stays sent without one are not all sent again
+            body["address"] = s["address"]
         signature = json.dumps(body, sort_keys=True)
         if sent and sent[1] == signature:
             continue
@@ -701,6 +703,18 @@ def sync_stays(state, con, dry=False):
             if "id" not in answer:      # counter contract; remembered all the same, so it is not sent again
                 log(f"Cairn kept stay {s['place']} {s['start']} out: {answer.get('ignored') or answer}")
             s["contrail"] = [answer.get("id"), signature]
+
+
+def sync_codes(state, con, today):
+    """The booking codes of the coming flights, trains, buses and ferries tripmail put in Cairn, for its Today page: each
+    sent once, and again when it changes (an e-ticket's code after the booking's). Cairn's own (from a boarding pass)
+    stays."""
+    codes = {(key, day): c for _, key, day, c in code_targets(state, today)}
+    for e in state.get("legs", []):
+        booking = ", ".join(codes.get((e["flight"], (e.get("dep_local") or "")[:10]), []))
+        if e.get("contrail_id") and booking and booking != e.get("booking_sent"):
+            con.set_booking(e["contrail_id"], booking, e.get("booking_sent", ""))
+            e["booking_sent"] = booking
 
 
 def _ahead(kind, spec, now):
@@ -833,6 +847,20 @@ class CairnHTTP:
     def update(self, cid, leg):
         self._call("PUT", self._path(cid), self._ground(leg) if leg.mode != "flight" else self._payload(leg))
         self._flights = None
+
+    def set_booking(self, cid, booking, before=""):
+        """The booking code of a flight or ride, unless Cairn has one tripmail did not send (`before`: what it sent)."""
+        if "/" not in str(cid):
+            if self._flights is None:
+                self._flights = self._call("GET", "/api/flights")
+            has = next((f.get("booking") or "" for f in self._flights if f.get("id") == cid), None)
+            if has is None or has not in ("", before):
+                return
+        try:
+            self._call("PUT", self._path(cid), {"booking": booking})
+        except urllib.error.HTTPError as e:
+            if e.code != 404:  # deleted by hand
+                raise
 
     def delete(self, cid):
         try:
@@ -1045,6 +1073,12 @@ def run(args, cfg, sec):
     except Exception as e:  # never in the way of the rest of the run
         log(f"stays not sent to Cairn: {e!r}")
         alerts.append(f"Hotels and rental cars not updated in Cairn: {e!r}")
+    try:
+        sync_codes(work, con, now().date().isoformat())
+        if not args.dry_run:
+            save_state(work)
+    except Exception as e:
+        log(f"booking codes not sent to Cairn: {e!r}")
     if extras:
         todos, blocks, banners = (Logged(x, name, args.dry_run) for x, name in zip(extras, ("things", "work calendar", "banner")))
         run_extras(work, todos, blocks, banners, airports, now(), cfg.get("home_airports", ["AMS", "EIN", "RTM"]),

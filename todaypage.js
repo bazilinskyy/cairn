@@ -1,0 +1,47 @@
+'use strict';
+// The Today page's data (public/today.html, on your phone while you travel): the trip you are on, or the next one, and
+// the one after it, whole, so the page can keep it and show any day of it without a connection. Which day it is, the
+// phone decides: this computer may be time zones away. All times are local, where they happen.
+
+const { landsAt } = require('./prep');
+
+const TRIPS = 2;
+const minute = s => (/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(s || '') ? s.slice(0, 16).replace('T', ' ') : (s || '').slice(0, 10));  // a day alone when the time is not known
+
+// coming: prep.js coming(); flights, groundTrips, airports: Cairn's lists
+function bundle(coming, { flights, groundTrips, airports, now = new Date() }) {
+  const byId = list => new Map(list.map(x => [x.id, x])), fl = byId(flights), gr = byId(groundTrips);
+  const port = code => ({ code, name: airports[code]?.name || '', city: airports[code]?.city || code });
+  const spot = (lat, lon) => (lat != null && lon != null ? [+(+lat).toFixed(5), +(+lon).toFixed(5)] : null);
+  return {
+    made: now.toISOString(),
+    trips: coming.slice(0, TRIPS).map(t => ({
+      id: t.id, name: t.name, start: t.start, end: t.end, countries: t.countries.map(c => c.cc),
+      rides: [
+        ...t.flights.map(f => {
+          const x = fl.get(f.id) || {};
+          return { mode: 'flight', at: minute(f.date), arrival: landsAt(x, airports) || '', number: f.flight_number || '', airline: f.airline || '',
+            from: { ...port(f.from), city: f.from_city || port(f.from).city }, to: { ...port(f.to), city: f.to_city || port(f.to).city },
+            booking: x.booking || '', seat: x.seat || '', checkin: f.checkin ? f.checkin.status : '' };
+        }),
+        ...t.ground.map(g => {
+          const x = gr.get(g.id) || {};
+          return { mode: g.mode, at: minute(g.date), arrival: minute(x.arrival), number: x.service || '', booking: x.booking || '',
+            // a stop put at your bed that night (ground.js bed_ends) is no place to send you to
+            from: { name: g.from, at: (x.bed_ends || []).includes('from') ? null : spot(x.from_lat, x.from_lon) }, to: { name: g.to } };
+        })].sort((a, b) => a.at.localeCompare(b.at)),
+      beds: t.stays.map(s => ({ start: s.start, end: s.end || s.start, name: s.hotel || '', type: s.type || '', place: s.place || '', country: s.country || '',
+        address: s.address || '', provider: s.provider || '', code: bookingCode(s), at: s.spot === 'hotel' ? spot(s.lat, s.lon) : null })),
+      cars: t.cars.map(c => ({ start: c.start, end: c.end || c.start, name: c.type || 'Rental car', place: c.place || '', provider: c.provider || '', code: bookingCode(c) })),
+      missing: t.missing.map(m => ({ kind: m.kind, text: m.text, when: m.when, from: m.from || '', to: m.to || '', todo: !!m.todo })),
+      todos: t.todos.filter(d => d.start || d.deadline).map(d => ({ title: d.title, start: d.start, deadline: d.deadline })),
+      weather: t.weather.map(w => ({ day: w.day, place: w.place, tmin: w.tmin, tmax: w.tmax, rain: w.rain, code: w.code }))
+    }))
+  };
+}
+
+// a stay's code as its site gave it; not the ones Cairn or tripmail made up for a stay without one (cs-…, manual-…, a
+// trip doc's or a calendar's)
+const bookingCode = s => (/^(?:[a-z]+-|\d{4}-\d\d-\d\d)/.test(s.code || '') ? '' : s.code || '');
+
+module.exports = { bundle, bookingCode };

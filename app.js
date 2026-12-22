@@ -105,7 +105,7 @@ const NEWER_AIRPORTS = {
 };
 
 // airports.dat has no time zone ("\\N") for these, so their times could not be read
-const MISSING_TZ = { IST: 'Europe/Istanbul', SAW: 'Europe/Istanbul', OGU: 'Europe/Istanbul', DOH: 'Asia/Qatar' };
+const MISSING_TZ = { IST: 'Europe/Istanbul', SAW: 'Europe/Istanbul', OGU: 'Europe/Istanbul', DOH: 'Asia/Qatar', PKX: 'Asia/Shanghai' };
 
 // an airline by the code its flight numbers start with, as it is called now: airlines.dat and the lookups still give
 // a defunct airline that once had the code (VJ was Royal Air Cambodge, PC Air Fiji, PS Pacific Southwest), an old
@@ -663,14 +663,15 @@ app.post('/api/stays', (req, res) => {
   const s = req.body, bad = badField('stay', s);
   if (bad) return res.status(400).json({ error: bad });
   if (!s.code || !s.place || !s.start) return res.status(400).json({ error: 'code, place and start are required' });
-  if (!s.hotel) delete s.hotel;  // a mail without the hotel's name leaves the one Cairn has
+  if (!s.hotel) delete s.hotel;  // a mail without the hotel's name or address leaves the one Cairn has
+  if (!s.address) delete s.address;
   if (removedStays.has(s.code)) return res.json({ ignored: 'deleted before', code: s.code });
   const same = stays.find(x => x.code === s.code);
   // the same stay from Booking.com's data export (other numbers, same dates): it takes the mail's code and keeps its
   // hotel's position, which a mail does not give
   const exported = !same && stays.find(x => x.source === 'booking' && x.what === s.what && x.start === s.start && (x.end || '') === (s.end || ''));
   if (exported) {
-    Object.assign(exported, { code: s.code, price: s.price || exported.price, type: s.type || exported.type, hotel: exported.hotel || s.hotel });
+    Object.assign(exported, { code: s.code, price: s.price || exported.price, type: s.type || exported.type, hotel: exported.hotel || s.hotel, ...(s.address && { address: s.address }) });
     saveStays();
     return res.json(exported);
   }
@@ -1991,6 +1992,12 @@ const prep = require('./prep').create({
   sentFile: path.join(DATA_DIR, 'prep_alerts.json'), dismissed: dismissedSet, discord, log: m => console.log(m)
 });
 app.get('/api/coming', async (_req, res) => res.json(await prep.coming()));
+// the trip you are on (or the next) for your phone (public/today.html), which keeps it for when there is no connection
+app.get('/api/today', async (_req, res) => {
+  const coming = await prep.coming();
+  res.set('Cache-Control', 'no-store').json(require('./todaypage').bundle(coming, { flights, groundTrips: trips, airports }));
+});
+app.get('/today', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'today.html')));
 
 // --- On this day (onthisday.js): where you were on today's date in the years before; to the alerts channel every
 // morning when turned on in the settings (off unless turned on) ---

@@ -44,7 +44,7 @@ Two parts:
 <tr><td width="50%" valign="top">🗺️ <b>One map of everything</b><br>Flights on great circles, trains and buses along real tracks, car journeys along the likeliest roads, stays, rental cars, photos (clusters or a heatmap), Timeline, activities and explored tiles, climbs, World Heritage sites and national parks, towns and countries (ISO, sovereign, or the Travelers' Century Club). In 2D, or 3D on a globe with real terrain.</td><td width="50%" valign="top">🧳 <b>Trips, found by themselves</b><br>Runs of days away, from all your data. A page per trip with its map (photo-to-photo moves along the roads, drives while you had a car) and a day-by-day story: flights, trains, rides with their weather, photos, where and how you slept, the song of the day.</td></tr>
 <tr><td width="50%" valign="top">🏙️ <b>Towns</b><br>Every town you have been to, with a page: its map, each visit, the stays, flights, activities, photos, the music you played and the code you wrote there.</td><td width="50%" valign="top">⛰️ <b>Climbs</b><br>1,091 famous cycling climbs: which you rode and which way up, your times against your FTP of that day and the record, a coloured profile, the weather and the photos you took on the way up.</td></tr>
 <tr><td width="50%" valign="top">🚴 <b>Sports and body</b><br>Garmin or Strava: Eddington numbers, records, best efforts, explored tiles; sleep and resting heart rate per day; the weather on every ride.</td><td width="50%" valign="top">📊 <b>Stats and curiosities</b><br>Per country and per year (a year in review), days by the sea and in the mountains, extremes, capitals, how far by each means, days per country and Schengen's 90 in 180, spending on stays, where you wrote code (even in the air). All of it, trip by trip, as a PDF to keep or print.</td></tr>
-<tr><td width="50%" valign="top">📅 <b>Planning</b><br>Coming trips: what is booked, what is missing (a check-in, a bed, the way there), the forecast, climbs and saved places nearby; a morning alert. A wish list of places, climbs and countries.</td><td width="50%" valign="top">🧹 <b>Your data, kept right</b><br>Add what nothing knows (even with only the year), suggestions from photos, albums and to-dos, one-click fixes for duplicates and gaps, backups in one file.</td></tr>
+<tr><td width="50%" valign="top">📅 <b>Planning</b><br>Coming trips: what is booked, what is missing (a check-in, a bed, the way there), the forecast, climbs and saved places nearby; a morning alert. A Today page for your phone that opens without a connection. A wish list of places, climbs and countries.</td><td width="50%" valign="top">🧹 <b>Your data, kept right</b><br>Add what nothing knows (even with only the year), suggestions from photos, albums and to-dos, one-click fixes for duplicates and gaps, backups in one file.</td></tr>
 </table>
 
 <details open>
@@ -260,6 +260,7 @@ No account is needed for any of these; each is asked at most about once a second
 | `onthisday.js` | where you were on today's date in the years before, for the Trips tab and the morning message |
 | `photos.js` | every photo's place and time (`data/photo_points.json`), its thumbnail and the whole photo |
 | `prep.js` | the coming trips: what is booked and missing, and the morning alert |
+| `todaypage.js`, `public/today.html`, `public/today.js`, `public/today-sw.js` | the Today page for your phone, and what keeps it there for when there is no connection |
 | `spending.js` | what the stays cost, in euros |
 | `review.js`, `public/review.js` | a year in review |
 | `public/wish.js`, `imports/saved_places.py` | the wish list, and Google Maps' saved places |
@@ -406,7 +407,7 @@ To open Cairn from a phone or a laptop away from home, give it a password and pu
 1. In `secret`: `"password": "…"`. In `config`: `"host": "0.0.0.0"` and the tunnel's name in `"hosts"` (for example `["cairn.example.com"]`; add the Mac's own address there too to open it by address on your network). Restart Cairn.
 2. Point the tunnel at `http://<that Mac's address>:<port>`. If `cloudflared` runs on the same Mac, `http://127.0.0.1:<port>` would skip the password (see below): give it the Mac's network address instead.
 
-Every request from another machine then needs the password: a page opens the login first, and a login lasts `login_days` (30) after the last visit, in a cookie for that name only (HttpOnly, SameSite=Lax, Secure over HTTPS). Changing the password ends every login. Five wrong passwords from one address (or 30 in all) within 15 minutes block further tries for 15 minutes, and 20 wrong in all within a day lock every login from elsewhere until they are a day old, Cairn restarts, or the Mac itself unlocks it (`curl -X POST localhost:<port>/login/unlock`), so even a short password is not guessed in days; `cairn.log` records each login and wrong password with the address. Requests from the Mac itself (`127.0.0.1`: tripmail, the imports, an ssh tunnel) need no password, as before. `/logout` ends the login on that browser.
+Every request from another machine then needs the password: a page opens the login first, and a login lasts `login_days` (30) after the last visit, in a cookie for that name only (HttpOnly, SameSite=Lax, Secure over HTTPS). Changing the password ends every login. Five wrong passwords from one address (or 30 in all) within 15 minutes block further tries for 15 minutes, and 20 wrong in all within a day lock every login from elsewhere until they are a day old, Cairn restarts, or the Mac itself unlocks it (`curl -X POST localhost:<port>/login/unlock`), so even a short password is not guessed in days; `cairn.log` records each login and wrong password with the address. Requests from the Mac itself (`127.0.0.1`: tripmail, the imports, an ssh tunnel) need no password, as before. `/logout` ends the login on that browser and clears what Cairn kept in it (the [Today page](#on-the-road-the-today-page)'s copy of your trip, the theme). Only the Today page's icon and name are served without the login.
 
 ## tripmail
 
@@ -784,6 +785,14 @@ The **Trips** tab starts with your coming trips (and a trip's own page with **Ge
 
 Each missing thing has **Add to Things** (a `things:` link that makes the to-do in ✈️ Travel, on the phone or laptop you open it on) and **Not needed**; one an open to-do is already about ("trip to Malaga" with "book flight to Malaga") says so. Below: the open to-dos that name the trip's towns, countries or flights, the weather forecast once the trip is within 16 days (Open-Meteo), places you saved nearby and the famous climbs within 40 km of your stays you have not ridden, each with a **GPX** of a bike route from the stay to its top and back (FOSSGIS's bicycle routing on OpenStreetMap, for your bike computer; it does not know which side of the climb is the famous one). **Every morning at 07:30** the missing things that are not a to-do yet and are due within two months, and not reported before, go to the alerts channel (tripmail's Discord webhook); what was sent is kept in `data/prep_alerts.json`.
 
+#### On the road: the Today page
+
+`/today` (**Trips → Coming trips → 📱 Today page**) is a small page for your phone: today and tomorrow of the trip you are on, or the first two days of the next one, then what is still missing and the later days, folded. A day has its flights, trains, buses and ferries (times where they happen, the seat, a map link to the airport or station), the bed you leave and the one you sleep in (name, street address, map), a rental car to pick up or return, the forecast and the to-dos due by then. Booking codes (the airline's first, then an agency's) and addresses copy with a tap.
+
+It opens **without a connection**: the page and the trip (and the trip after it) are kept in that browser, which works out the day by the phone's own clock, and says from when its copy is. That needs `https` (see [From anywhere](#from-anywhere-a-password-and-a-tunnel)) or `localhost`; over plain `http` the page works only online. On an iPhone: open it in Safari, **Share → Add to Home Screen**, then open it from there once and sign in. The copy holds your booking codes and addresses and opens without Cairn's password: **Remove the copy on this device** deletes it.
+
+The booking codes come from tripmail (or a boarding pass in your Wallet, which goes first), the addresses from the booking emails that give one. A stop Cairn could not find gets a map search by its name.
+
 ### Spending
 
 The **Stats** tab's **Spending on stays**: what your stays cost, from the price in their booking emails and trip docs ("43.50€", "4105.50 DKK"), in euros on the day of the stay (the ECB's rates through Frankfurter; for currencies the ECB does not publish, today's rate from the open currency-api), kept in `data/rates.json`: in all, per night, per year, country and town, the dearest and the cheapest nights. A trip's page says what its stays cost. Only stays with a price count, and how many is always said; flights, trains and card spending are not in it yet.
@@ -983,6 +992,7 @@ At most one request a second goes to each service; a service that is down is tri
 | `date`, `arrival` | local departure and arrival (`YYYY-MM-DD HH:MM:SS`) |
 | `mode` | `train`, `bus`, `ferry`, `drive` (by car), `hitch` (hitchhiking) or `cable` (cable car) |
 | `service` | train or bus number, when known |
+| `booking` | booking code, when tripmail knows it |
 | `from`, `to` | station or place names as on the ticket or in the calendar |
 | `event_id` | the calendar event tripmail made for it |
 | `source` | where the trip came from, e.g. `flightmail` (a ticket email; tripmail's older name, kept in the data) |
@@ -996,7 +1006,7 @@ At most one request a second goes to each service; a service that is down is tri
 
 ### Stays, photos and Timeline
 
-- `data/stays.json` (`stays_file`): hotels, Airbnbs and rental cars, one per booking code: `code`, `what` (`stay` or `car`), `vehicle` (`scooter` for a scooter or moped; a car without it), `provider`, `place`, `country`, `start`, `end`, `type`, `price`, and `lat`, `lon` once found (`unplaced` when not).
+- `data/stays.json` (`stays_file`): hotels, Airbnbs and rental cars, one per booking code: `code`, `what` (`stay` or `car`), `vehicle` (`scooter` for a scooter or moped; a car without it), `provider`, `place`, `country`, `start`, `end`, `type`, `price`, `hotel` and `address` when the email gives them, and `lat`, `lon` once found (`unplaced` when not).
 - `data/photos.json` (`photos_file`): `[{"lat", "lon", "year", "count", "days"}]`, written by `imports/photos.py`.
 - `data/timeline.json` (`timeline_file`): `{"visits": [{"lat", "lon", "start", "end", "name"}], "paths": [{"date", "path"}]}`, written by `imports/timeline.py`.
 - `data/garmin.json` (`garmin_file`): `{"activities": [...], "last_sync", "last_full", "error", "error_at"}`, written by `imports/garmin.py`; each activity as for Strava below, with `source: "garmin"`.
@@ -1055,6 +1065,7 @@ Answers of 16 kB or more go out gzipped to a client that asks for it (`Accept-En
 | `GET` | `/api/backup/summary` | what a backup would hold now: `files` (`name`, `bytes`), `tracks` |
 | `POST` | `/api/backup/restore` | a backup (the `.tar.gz` as the body) back in place: `created`, `files`, `tracks`, `before` (the data before, in `data/backups/`), `restarting` |
 | `GET` | `/api/coming` | the coming trips with their `flights` (and `checkin`), `stays`, `cars`, `ground`, `missing` (`kind`, `key`, `text`, `when`, `todo`), `todos`, `weather`, `climbs`, `saved` |
+| `GET` | `/api/today` | for the Today page: `made` and the next two `trips`, each with `rides` (flights and ground trips by time, with `booking`), `beds` (with `address`, `code`), `cars`, `missing`, `todos`, `weather` |
 | `GET` | `/api/spending` | what the stays cost: `eur`, `nights`, `perNight`, `byYear`, `byCountry`, `byTown`, `byProvider`, `dearest`, `cheapest`, `priced` of `stays` |
 | `GET` | `/api/review/years`, `/api/review/:year` | the years with anything in them; a year in review |
 | `GET` | `/report?from=&to=&photos=0` | the report as a page to print (see [Report (PDF)](#report-pdf)): years from and to, without photos |
@@ -1125,6 +1136,7 @@ This repository is public, so nothing personal is committed:
 - `config`, `secret` and `data/` are gitignored, along with tripmail's files in `~/.tripmail/`.
 - The test emails in `mail/fixtures/` are anonymised copies of real layouts. Names, booking codes, agency numbers, flight numbers, routes, dates, prices and links are replaced with fake ones (`Jan Testers`, `ABC123`, `example.com`).
 - tripmail reads the mailbox read only and keeps no copy of any email.
+- The Today page keeps the current and the next trip, with booking codes and addresses, in the browser you open it in, readable without Cairn's password until you remove it. A map link sends the hotel's name and address, or the airport or station, to Google Maps when you tap it.
 - For the suggestions, the text of a coming trip's doc (places, dates, accommodation types, prices, your notes and comments, flight numbers; no links or booking codes) goes to Anthropic through Claude Code. `"trip_suggestions": false` stops that.
 - Garmin and Strava activities are kept in `data/` on your Mac, like the rest; nothing is sent back to Garmin, Strava or elsewhere. The Garmin token in `~/.garminconnect` and the Strava token in `data/` are readable by you only.
 - Photos and Timeline stay on your own Macs: the photo script sends only places rounded to about 1 km with counts and days, and both files live in `data/` (gitignored). Your Timeline's places and paths are as personal as data gets; keep `data/` out of any shared folder.

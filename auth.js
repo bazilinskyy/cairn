@@ -12,6 +12,8 @@ const COOKIE = 'cairn_auth';
 const WINDOW_MS = 15 * 60e3, PER_IP = 5, IN_ALL = 30;
 const DAY_MS = 86400e3, PER_DAY = 20;
 const RENEW_S = 3600;
+// the Today page's icon and name for a phone's home screen, which the phone may ask for without the login: nothing private
+const OPEN = new Set(['/today-icon.png', '/today.webmanifest']);
 
 const local = addr => /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ''));
 const digest = s => crypto.createHash('sha256').update(String(s)).digest();
@@ -76,6 +78,7 @@ button{font:inherit;width:100%;padding:10px;border:0;border-radius:8px;backgroun
       return res.type('text').send('Logins from elsewhere unlocked\n');
     }
     if (!on || local(req.socket.remoteAddress)) return next();
+    if (req.method === 'GET' && OPEN.has(req.path)) return next();
     if (req.path === '/login' && req.method === 'GET') {
       return res.set('Cache-Control', 'no-store').type('html').send(page(safeNext(req.query.next)));
     }
@@ -105,6 +108,7 @@ button{font:inherit;width:100%;padding:10px;border:0;border-radius:8px;backgroun
     }
     if (req.path === '/logout') {
       res.append('Set-Cookie', `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+      res.set('Clear-Site-Data', '"storage"');  // and the Today page's copy of your trip in this browser
       return res.redirect(303, '/login');
     }
     const exp = valid(cookieOf(req.headers.cookie));

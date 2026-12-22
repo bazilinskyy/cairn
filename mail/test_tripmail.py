@@ -102,7 +102,7 @@ def test_run_applies_and_saves_state(home):
         undo()
     state = json.loads((home / "state.json").read_text())
     assert state["last_uid"] == 7 and [e["flight"] for e in state["legs"]] == ["KL1702"]
-    assert [c[0] for c in cal.calls] == ["create", "add_codes"] and [c[0] for c in con.calls if c[0] != "lookup"] == ["add"]
+    assert [c[0] for c in cal.calls] == ["create", "add_codes"] and [c[0] for c in con.calls if c[0] != "lookup"] == ["add", "set_booking"]
     assert sent == [], sent
 
 
@@ -215,6 +215,35 @@ def test_a_cancelled_booking_sent_some_other_way_is_found_by_its_code():
     assert state["stays"]["L1"]["contrail"] == state["stays"]["L2"]["contrail"] == [None, "cancelled"]
     tripmail.sync_stays(state, con)
     assert con.deleted == ["stays/81"] and con.asked == 2
+
+
+def test_an_address_found_later_is_sent_and_the_other_stays_are_not():
+    state = {"stays": {c: {"what": "stay", "provider": "Booking.com", "code": c, "place": "Faro", "country": "Portugal",
+                           "start": "2026-10-22", "end": "2026-10-23", "type": "Hotel", "price": ""} for c in ("X1", "X2")}}
+    con = StayCairn()
+    tripmail.sync_stays(state, con)
+    assert "address" not in con.posted[0]
+    state["stays"]["X2"]["address"] = "Rua Teste 1, Faro, Portugal"
+    tripmail.sync_stays(state, con)
+    assert [(s["code"], s.get("address")) for s in con.posted[2:]] == [("X2", "Rua Teste 1, Faro, Portugal")]
+
+
+def test_booking_codes_go_to_cairn_once_and_never_over_its_own():
+    leg = lambda f, day, cid, *codes: {"flight": f, "dep": "AMS", "arr": "LIS", "dep_local": day + "T10:00:00", "arr_local": day + "T12:00:00",
+                                       "codes": list(codes), "event_id": None, "contrail_id": cid}
+    state = {"legs": [leg("KL1", "2026-11-02", 1, "TESTA1"), leg("KL2", "2026-11-03", 2, "TESTB2"), leg("KL3", "2026-10-01", 3, "TESTC3"),
+                      leg("BUS", "2026-11-04", "ground/4", "123456")]}
+    con = StubCairn({("GET", "/api/flights"): [{"id": 1}, {"id": 2, "booking": "MINE22"}, {"id": 3}],
+                     ("PUT", "/api/flights/1"): {}, ("PUT", "/api/ground/4"): {}})
+    puts = lambda: [(p, b["booking"]) for m, p, b in con.sent if m == "PUT"]
+    tripmail.sync_codes(state, con, "2026-11-01")  # not the past flight, not over the boarding pass's code
+    assert puts() == [("/api/flights/1", "TESTA1"), ("/api/ground/4", "123456")], puts()
+    tripmail.sync_codes(state, con, "2026-11-01")
+    assert len(puts()) == 2
+    con.replies[("GET", "/api/flights")][0]["booking"] = "TESTA1"
+    state["legs"][0]["codes"].append("AGENCY9")  # the agency's, from a later email
+    tripmail.sync_codes(state, con, "2026-11-01")
+    assert puts()[2:] == [("/api/flights/1", "TESTA1, AGENCY9")], puts()
 
 
 def test_a_stay_cairn_keeps_out_is_not_sent_again():

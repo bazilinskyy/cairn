@@ -13,22 +13,23 @@ const CLIMB_KM = 40, SAVED_KM = 30;
 const ALERT_AT = 7 * 60 + 30;  // every morning at 07:30
 const norm = s => (s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const dayAdd = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-// the day a flight lands, in its arrival airport's time: its local departure, its duration and the two airports' zones
+// when a flight lands ("YYYY-MM-DD HH:MM"), in its arrival airport's time: its local departure, its duration and the two airports' zones
 // (22:45 from Los Angeles, 15:45 h: two days later in Hong Kong); null without a duration or a zone
 const offsetAt = (tz, ms) => {  // the zone's offset from UTC at that moment, in ms
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
   return Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`) - Math.floor(ms / 60000) * 60000;
 };
-function landsOn(f, ap) {
+function landsAt(f, ap) {
   const m = /^(\d+):(\d\d)/.exec(f.duration || ''), a = ap[f.from]?.tz, b = ap[f.to]?.tz, dep = /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(f.date || '');
   if (!m || !a || !b || !dep) return null;
   try {
     const local = Date.parse(f.date.slice(0, 16).replace(' ', 'T') + ':00Z');
     const utc = local - offsetAt(a, local - offsetAt(a, local)), at = utc + (+m[1] * 60 + +m[2]) * 60000;
-    return new Date(at + offsetAt(b, at)).toISOString().slice(0, 10);
+    return new Date(at + offsetAt(b, at)).toISOString().slice(0, 16).replace('T', ' ');
   } catch (_) { return null; }  // a zone this Node does not know
 }
+const landsOn = (f, ap) => landsAt(f, ap)?.slice(0, 10) || null;
 // "Mon 11 Jan", as the trip pages write days (the alerts and to-dos read the same)
 const dayName = d => new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
@@ -154,13 +155,17 @@ function create({ trips, flights, airports, stays, groundTrips, climbs, saved = 
         .map(td => ({ title: td.title, project: td.project, start: td.start, deadline: td.deadline, checklist: td.checklist }));
 
       // the weather where you will be, once it is within 16 days; climbs near the stays not ridden yet
-      const places = [...beds.filter(s => s.lat != null).map(s => ({ at: [s.lat, s.lon], name: s.place, from: s.start, to: s.end || s.start })),
+      const places = [...beds.filter(s => s.lat != null).map(s => ({ at: [s.lat, s.lon], name: s.place, from: s.start, to: s.end || s.start, bed: true })),
         ...fl.filter(f => !home.has(f.to)).map(f => ({ at: [ap[f.to].lat, ap[f.to].lon], name: ap[f.to].city, from: f.date.slice(0, 10), to: f.date.slice(0, 10) }))];
       let weather = [];
       if (withForecast && t.start <= dayAdd(today, 16)) {
-        for (const p of places.slice(0, 6)) {
+        // the first six still ahead: well into a long trip, not the ones behind you
+        for (const p of places.filter(p => p.to >= today).sort((a, b) => a.from.localeCompare(b.from)).slice(0, 6)) {
           const days = await forecast(p.at);
-          for (let d = p.from > today ? p.from : today; d <= p.to; d = dayAdd(d, 1)) if (days[d] && !weather.some(w => w.day === d)) weather.push({ day: d, place: p.name, ...days[d] });
+          for (let d = p.from > today ? p.from : today; d <= p.to; d = dayAdd(d, 1)) {
+            const i = weather.findIndex(w => w.day === d), w = { day: d, place: p.name, ...days[d] };
+            if (days[d] && i < 0) weather.push(w); else if (days[d] && p.bed && p.from === d) weather[i] = w;  // the town you sleep in, not the one you leave
+          }
         }
         weather.sort((a, b) => a.day.localeCompare(b.day));
       }
@@ -208,4 +213,4 @@ function create({ trips, flights, airports, stays, groundTrips, climbs, saved = 
   return { coming, morning };
 }
 
-module.exports = { create };
+module.exports = { create, landsAt };

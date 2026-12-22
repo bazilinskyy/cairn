@@ -127,11 +127,11 @@ function create({ towns, cities, days, flights, airports, groundTrips, stays, ac
       const a = dated[i], b = dated[i + 1], A = ap[a.to], B = ap[b.from], d1 = a.date.slice(0, 10), d2 = b.date.slice(0, 10);
       if (!A || !B || d1 < today || homeAp.has(a.to, a.date) || homeAp.has(b.from, b.date)) continue;
       const gap = (Date.parse(d2) - Date.parse(d1)) / 864e5;
-      if (gap < 2 || gap > ABROAD_GAP_DAYS || ground.km([A.lat, A.lon], [B.lat, B.lon]) > ABROAD_KM) continue;
+      if (gap < 1 || gap > ABROAD_GAP_DAYS || ground.km([A.lat, A.lon], [B.lat, B.lon]) > ABROAD_KM) continue;
       const t = townOf([A.lat, A.lon]), between = [];
       for (let d = addDays(d1, 1); d < d2; d = addDays(d, 1)) between.push(d);
       if (!t || homeAt(d1).cc.has(t.cc) || between.some(d => atHome.has(d))) continue;
-      [d1, ...between, d2].forEach(d => { if (!away.has(d)) mark(d, t.cc); });  // the flights' days too: abroad at either end
+      [d1, ...between, d2].forEach(d => { if (!away.has(d)) mark(d, t.cc); });  // the flights' days too: abroad at either end, and the day you fly home from there
     }
     // how many flights, rides, activities and photos each day: a trip's are those of its days (each run is every day
     // from its start to its end)

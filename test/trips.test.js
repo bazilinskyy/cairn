@@ -179,6 +179,9 @@ test('coming flights abroad: landing and flying on from near there within a mont
   const legs = year => [{ id: 1, date: `${year}-03-01 10:00`, from: 'LSX', to: 'LIS' }, { id: 2, date: `${year}-03-06 18:00`, from: 'LIS', to: 'LSX' }];
   const coming = store({ flights: legs(2099) }).list();
   assert.deepStrictEqual(coming.map(t => [t.start, t.end]), [['2099-03-01', '2099-03-06']]);
+  // flying home the day after landing: that day is the trip's too
+  const home = store({ flights: [...legs(2099).slice(0, 1), { id: 2, date: '2099-03-02 09:00', from: 'LIS', to: 'EIN' }] }).list();
+  assert.deepStrictEqual(home.map(t => [t.start, t.end]), [['2099-03-01', '2099-03-02']]);
   const past = store({ flights: legs(2020), points: ['2020-03-01', '2020-03-06'].map(day => ({ at: [38.72, -9.14], day })) }).list();  // Timeline and photos say where you were
   assert.deepStrictEqual(past.map(t => [t.start, t.end]).sort(), [['2020-03-01', '2020-03-01'], ['2020-03-06', '2020-03-06']]);
   delete airports.LSX;
