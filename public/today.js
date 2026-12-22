@@ -164,7 +164,7 @@ if (typeof document !== 'undefined') {
   $('forget').addEventListener('click', async () => {
     forgotten = true;
     try { localStorage.removeItem(DATA_KEY); } catch (_) {}
-    if (navigator.serviceWorker) (await navigator.serviceWorker.getRegistrations()).filter(r => new URL(r.scope).pathname === '/today').forEach(r => r.unregister());
+    if (navigator.serviceWorker) (await navigator.serviceWorker.getRegistrations()).forEach(r => r.unregister());
     if (window.caches) await Promise.all((await caches.keys()).filter(k => k.startsWith('cairn-today')).map(k => caches.delete(k)));
     $('title').textContent = 'Today';
     $('days').innerHTML = '';
@@ -180,8 +180,8 @@ if (typeof document !== 'undefined') {
     if (state !== 'ok' || Date.now() - Date.parse(data?.made || 0) > 10 * 60e3) refresh(); else draw();
   });
   window.addEventListener('online', refresh);
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/today-sw.js', { scope: '/today' }).catch(() => {});
-    $('offline-note').textContent = 'This trip, with its booking codes, is kept on this device so the page opens without a connection. On an iPhone: Share → Add to Home Screen, then open it once from there.';
+  if ('serviceWorker' in navigator) {  // (phonebar.js starts it)
+    $('offline-note').textContent = 'This trip, with its booking codes, is kept on this device so the page opens without a connection. ' +
+      (navigator.standalone || matchMedia('(display-mode: standalone)').matches ? '' : 'For all of Cairn as an app on an iPhone: Share → Add to Home Screen, then open it once from there.');
   } else $('offline-note').textContent = 'Opened over plain http, this page cannot open offline: use Cairn\'s https address for that.';
 }

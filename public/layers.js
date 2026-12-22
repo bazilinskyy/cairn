@@ -236,6 +236,7 @@ const shownKinds = () => Object.keys(ACT_KINDS).filter(k => map.hasLayer(kindLay
 const canvasRenderer = L.canvas({ padding: 0.5 });  // photos and Timeline can be many thousands of marks
 
 let allStays = [], allPhotos = [], allTimeline = { visits: [], paths: [] }, settings = { home_airports: [] };
+let activitiesAsked = false;  // /api/activities has answered
 let allActivities = [], stravaStatus = {}, explored = null, topCities = [], citiesAsked = '';
 let journeys = [];               // trips: from leaving a home airport until coming back
 let win = { from: '', to: '' };  // the period shown, 'YYYY-MM-DD' inclusive; empty: everything
@@ -960,7 +961,8 @@ function drawTiles() {
 // Strava's activities, after the rest of the map is up
 async function loadStrava() {
   const list = await fetch('/api/activities').then(r => r.ok ? r.json() : []).catch(() => []);
-  if (!list.length) return;
+  activitiesAsked = true;
+  if (!list.length) return document.getElementById('tab-sports').classList.contains('active') && renderSports();
   allActivities = list;
   prepareActivities(allActivities);
   refreshYears();

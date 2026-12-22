@@ -10,13 +10,26 @@
   <link rel="apple-touch-icon" href="/today-icon.png">
   <link rel="icon" type="image/png" href="/today-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Today">
-  <meta name="theme-color" content="#f3f5f9" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0d0d1a" media="(prefers-color-scheme: dark)">
-  <!-- nothing from other sites here: all of it has to open offline -->
+  <meta name="apple-mobile-web-app-title" content="Cairn">
+  <meta name="theme-color" content="#f3f5f9">
+  <script>
+    // light or dark as chosen in Cairn, else as the phone has it
+    (() => {
+      const dark = matchMedia('(prefers-color-scheme: dark)'), chosen = () => { try { return localStorage.getItem('theme'); } catch (_) { return null; } };
+      const set = () => {
+        const theme = chosen() || (dark.matches ? 'dark' : 'light');
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#0d0d1a' : '#f3f5f9';
+      };
+      set();
+      dark.addEventListener('change', set);
+    })();
+  </script>
+  <!-- nothing from other sites here: all of it has to open offline (today-sw.js's list) -->
+  <link rel="stylesheet" href="/phone.css?today">
   <style>
-    :root { color-scheme: light dark; --bg: #f3f5f9; --card: #fff; --line: #dde3ec; --text: #141b2d; --dim: #59637a; --accent: #0369a1; --warn: #9a4a00; --warnbg: #fff4e5; }
-    @media (prefers-color-scheme: dark) { :root { --bg: #0d0d1a; --card: #17172f; --line: #2b2d4d; --text: #e6e8f4; --dim: #a0a5c2; --accent: #4fc3f7; --warn: #ffb74d; --warnbg: #2b2115; } }
+    :root, :root[data-theme="light"] { color-scheme: light; --bg: #f3f5f9; --card: #fff; --line: #dde3ec; --text: #141b2d; --dim: #59637a; --accent: #0369a1; --warn: #9a4a00; --warnbg: #fff4e5; }
+    :root[data-theme="dark"] { color-scheme: dark; --bg: #0d0d1a; --card: #17172f; --line: #2b2d4d; --text: #e6e8f4; --dim: #a0a5c2; --accent: #4fc3f7; --warn: #ffb74d; --warnbg: #2b2115; }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body { font: 17px/1.4 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text);
       padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px); }
@@ -48,6 +61,7 @@
     details .btn { background: var(--card); }
     footer { margin-top: 28px; color: var(--dim); font-size: 14px; }
     footer p { margin-bottom: 10px; }
+    @media (max-width: 700px) { body { padding-bottom: calc(var(--bar-h) + 24px); } #open-cairn { display: none; } }  /* the bar at the bottom goes there */
   </style>
 </head>
 <body>
@@ -55,8 +69,9 @@
   <main id="days"></main>
   <footer>
     <p id="offline-note"></p>
-    <p><a class="btn" href="/trips">Open Cairn</a> <button class="btn" id="forget" type="button">Remove the copy on this device</button></p>
+    <p><a class="btn" id="open-cairn" href="/trips">Open Cairn</a> <button class="btn" id="forget" type="button">Remove the copy on this device</button></p>
   </footer>
   <script src="/today.js"></script>
+  <script src="/phonebar.js?today"></script>
 </body>
 </html>

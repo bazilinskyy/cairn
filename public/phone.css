@@ -1,0 +1,39 @@
+/* Cairn on a phone, in the browser or from its icon on the home screen, where there is no browser around it: a bar at
+   the bottom to go anywhere (phonebar.js), one at the top to go back (index.html), photos over the page (phone.js).
+   Loaded by index.html and, kept for offline, today.html: the colours are whichever of the two pages' own. */
+.appbar, .appmore { --ab-bg: var(--surface, var(--card)); --ab-dim: var(--text2, var(--dim)); --ab-line: var(--border, var(--line)); }
+.appbar { display: none; }
+.appmore { position: fixed; inset: auto 0 0; width: 100%; max-width: none; margin: 0; border: 0; border-top: 1px solid var(--ab-line); border-radius: 18px 18px 0 0;
+  background: var(--ab-bg); color: var(--text); padding: 14px 14px calc(env(safe-area-inset-bottom) + 14px); }
+.appmore::backdrop { background: rgba(0, 0, 0, .5); }
+.appmore h2 { font-size: 15px; font-weight: 650; margin: 2px 4px 12px; display: block; }
+.appmore-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.appmore.appmore :is(a, button) { font: inherit; font-size: 13.5px; color: var(--text); text-decoration: none; background: color-mix(in srgb, var(--text) 6%, transparent); border: 0; border-radius: 12px;
+  min-height: 72px; padding: 10px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; text-align: center; }
+.appmore i { font-style: normal; font-size: 21px; line-height: 1.2; }
+.appmore:focus { outline: none; }
+:is(.appbar, .appmore) :is(a, button):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+@media (max-width: 700px) {
+  :root { --bar-h: calc(54px + env(safe-area-inset-bottom)); }
+  .appbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; height: var(--bar-h);
+    padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left)); background: var(--ab-bg); border-top: 1px solid var(--ab-line);
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  .appbar.appbar :is(a, button) { font: 600 11px/1.2 system-ui, -apple-system, sans-serif; color: var(--ab-dim); text-decoration: none; background: none; border: 0; padding: 0; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+  .appbar svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .appbar.appbar .on { color: var(--accent); }
+}
+@media print { .appbar { display: none; } }
+
+/* a photo or video over the page */
+.viewer { position: fixed; inset: 0; z-index: 6000; background: #000; color: #fff; display: grid; place-items: center; }
+.viewer[hidden] { display: none; }
+.viewer :is(img, video) { max-width: 100vw; max-height: 100vh; max-height: 100dvh; object-fit: contain; display: block; }
+.viewer button { position: absolute; min-width: 44px; height: 44px; border: 0; border-radius: 22px; background: rgba(0, 0, 0, .55); color: #fff; font: 600 17px/1 system-ui, sans-serif; padding: 0 14px; cursor: pointer; }
+.viewer [data-close] { top: calc(env(safe-area-inset-top) + 10px); left: 12px; }
+.viewer [data-share] { top: calc(env(safe-area-inset-top) + 10px); right: 12px; font-size: 15px; }
+.viewer [data-step="-1"] { left: 8px; bottom: calc(env(safe-area-inset-bottom) + 14px); }
+.viewer [data-step="1"] { right: 8px; bottom: calc(env(safe-area-inset-bottom) + 14px); }
+.viewer p { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 26px); left: 70px; right: 70px; text-align: center; font-size: 13px; text-shadow: 0 1px 3px #000; pointer-events: none; }
+.viewer button[hidden] { display: none; }

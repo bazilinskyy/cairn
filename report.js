@@ -348,6 +348,7 @@ small { color: var(--muted); font-size: 8pt; }
 .part { break-before: page; }
 .eyebrow { font-size: 8pt; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 2mm; }
 .print { position: fixed; top: 12px; right: 12px; padding: 8px 14px; border-radius: 8px; border: 0; background: var(--ink); color: #fff; font: inherit; cursor: pointer; z-index: 2; }
+.print.home { right: auto; left: 12px; }
 
 /* the cover */
 .cover { height: 297mm; display: flex; flex-direction: column; justify-content: space-between; padding: 26mm 20mm 22mm; background: #17202c; color: #fff; }
@@ -443,10 +444,12 @@ ul.outings li { break-inside: avoid; margin-bottom: .6mm; }
 .coming td { padding: 1mm 4mm 1mm 0; }
 
 @media screen { .cover { border-radius: 4mm; height: auto; min-height: 240mm; } .part { margin-top: 14mm; } }
+@media screen and (max-width: 700px) { main { padding-top: 56px; } .cover { height: auto; gap: 10mm; padding: 12mm 8mm; } .cover .world { width: 100%; margin: 0; } }
 @media print { .print { display: none; } main { max-width: none; padding: 0; } }
 @media (max-width: 700px) { .top, .tables.two, .halves { grid-template-columns: 1fr; } .big, .cards { grid-template-columns: repeat(2, 1fr); }
   .toc, .countries { columns: 1; } .photos { grid-template-columns: repeat(3, 1fr); } .trip header { flex-direction: column; } .cover { padding: 12mm 8mm; } .cover h1 { font-size: 32pt; } }
 </style></head><body>
+<a class="print home" href="/stats">← Cairn</a>
 <button class="print" onclick="print()">Save as PDF</button>
 <main>
 <section class="cover">

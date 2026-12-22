@@ -117,7 +117,7 @@ async function openTrip(id) {
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === 'trips'));
   document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
   document.getElementById('tab-trip').classList.add('active');
-  if (location.hash !== `#trip=${id}`) history.replaceState(null, '', `#trip=${id}`);
+  pageAddress(`#trip=${id}`);
   renderTrip();
   window.scrollTo(0, 0);
   if (d.roads_pending) setTimeout(() => tripShown === d && location.hash === `#trip=${id}` && refreshTripMap(id), 20000);
@@ -240,7 +240,6 @@ function closeTrip() {
 // The trip on the big map: its period chosen there
 function tripOnMap() {
   const d = tripShown;
-  history.replaceState(null, '', location.pathname + location.search);
   document.querySelector('.tab[data-tab="map"]').click();
   const sel = document.getElementById('p-trip'), i = journeys.findIndex(j => j.start === d.start);
   if (sel && i >= 0) { sel.value = i; sel.dispatchEvent(new Event('change')); }

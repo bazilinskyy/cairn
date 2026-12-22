@@ -18,7 +18,7 @@ function openAirline(name) {
   document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
   document.getElementById('tab-airline').classList.add('active');
   const hash = `#airline=${encodeURIComponent(name)}`;
-  if (location.hash !== hash) history.replaceState(null, '', hash);
+  pageAddress(hash);
   renderAirline();
   window.scrollTo(0, 0);
 }

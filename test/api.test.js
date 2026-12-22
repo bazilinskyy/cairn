@@ -103,7 +103,33 @@ test('the Today page: itself, its data, and all it loads its own (it has to open
   const d = await call('GET', '/api/today');
   assert.strictEqual(d.headers.get('cache-control'), 'no-store');
   assert.ok(Array.isArray((await d.json()).trips));
-  for (const p of ['/today-sw.js', '/today.webmanifest', '/today-icon.png']) assert.strictEqual((await call('GET', p)).status, 200, p);
+  // what it loads is what the worker keeps for when there is no connection, to the letter
+  const kept = eval(/const SHELL = (\[.*?\]);/s.exec(await (await call('GET', '/today-sw.js')).text())[1]);
+  const loads = [...html.matchAll(/(?:src|href)="(\/[^"]*)"/g)].map(m => m[1]).filter(u => u !== '/trips');
+  assert.deepStrictEqual(loads.filter(u => !kept.includes(u)), []);
+  for (const p of kept) assert.strictEqual((await call('GET', p)).status, 200, p);
+});
+
+test('as an app on a phone: one app for the whole site, and the bar on both pages leads to places that are there', async () => {
+  const app = await (await call('GET', '/today.webmanifest')).json();
+  assert.deepStrictEqual([app.start_url, app.scope, app.display], ['/today', '/', 'standalone']);
+  const bar = await (await call('GET', '/phonebar.js')).text();
+  const places = [...bar.matchAll(/\['[\w-]+', '(\/[^']*)'/g)].map(m => m[1]);
+  assert.ok(places.length >= 9, places.join(' '));
+  for (const p of places) assert.strictEqual((await call('GET', p.replace(/#.*/, ''))).status, 200, p);
+  for (const p of ['/', '/today']) {
+    const html = await (await call('GET', p)).text();
+    for (const part of [/rel="manifest" href="\/today\.webmanifest"/, /viewport-fit=cover/, /src="\/phonebar\.js/, /href="\/phone\.css/]) assert.match(html, part, p);
+  }
+});
+
+test('every page over a tab opens with Back in mind: its address goes through pageAddress, and Back knows how to open it', () => {
+  const read = f => fs.readFileSync(path.join(ROOT, 'public', f), 'utf8');
+  const pages = /const PAGES = (\[\[[\s\S]*?\]\]);/.exec(read('index.html'))[1];
+  for (const [file, open] of Object.entries({ trips: 'openTrip', city: 'openCityReport', airport: 'openAirport', airline: 'openAirline', country: 'openCountry', activity: 'openActivity', climb: 'openClimb', review: 'openYear', wish: 'openWish', placephotos: 'openPlacePhotos' })) {
+    assert.match(read(file + '.js'), /pageAddress\(/, file);
+    assert.ok(pages.includes(open + '('), open);
+  }
 });
 
 test('the airlines flown: their codes from the flight numbers, the rest from airlines.dat by the code', async () => {

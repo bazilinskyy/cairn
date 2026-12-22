@@ -22,13 +22,13 @@ async function openCountry(cc) {  // an ISO code, or a place id of the chosen li
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
   document.getElementById('tab-country').classList.add('active');
-  if (location.hash !== `#country=${cc}`) history.replaceState(null, '', `#country=${cc}`);
+  pageAddress(`#country=${cc}`);
   renderCountry();
   window.scrollTo(0, 0);
 }
 
 function closeCountry(toCountry = false) {
-  history.replaceState(null, '', location.pathname + location.search);
+  if (!toCountry) history.replaceState(null, '', location.pathname + location.search);
   document.querySelector(`.tab[data-tab="${toCountry ? 'map' : tabOfPath()}"]`).click();  // else the tab it was opened from
   if (toCountry && countryShown?.shape) setTimeout(() => map.fitBounds(L.geoJSON(countryShown.shape).getBounds(), { padding: [20, 20] }), 80);
 }

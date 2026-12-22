@@ -14,13 +14,13 @@ async function openCityReport(id) {
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
   document.getElementById('tab-city').classList.add('active');
-  if (location.hash !== `#city=${id}`) history.replaceState(null, '', `#city=${id}`);
+  pageAddress(`#city=${id}`);
   renderCityReport();
   window.scrollTo(0, 0);
 }
 
 function closeCityReport(toTown = false) {
-  history.replaceState(null, '', location.pathname + location.search);
+  if (!toTown) history.replaceState(null, '', location.pathname + location.search);
   document.querySelector(`.tab[data-tab="${toTown ? 'map' : tabOfPath()}"]`).click();  // else the tab it was opened from
   if (toTown && cityShown) setTimeout(() => map.setView([cityShown.town.lat, cityShown.town.lon], 12), 80);
 }

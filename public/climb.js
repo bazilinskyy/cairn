@@ -19,13 +19,13 @@ async function openClimb(id) {
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
   document.getElementById('tab-climb').classList.add('active');
-  if (location.hash !== `#climb=${id}`) history.replaceState(null, '', `#climb=${id}`);
+  pageAddress(`#climb=${id}`);
   renderClimb(c);
   window.scrollTo(0, 0);
 }
 
 function closeClimb(toMap = false) {
-  history.replaceState(null, '', location.pathname + location.search);
+  if (!toMap) history.replaceState(null, '', location.pathname + location.search);
   document.querySelector(`.tab[data-tab="${toMap ? 'map' : 'sports'}"]`).click();
   const c = allClimbs.find(x => x.id === document.getElementById('tab-climb').dataset.id);
   if (toMap && c) setTimeout(() => map.setView([c.lat, c.lon], 12), 80);

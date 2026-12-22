@@ -44,7 +44,7 @@ Two parts:
 <tr><td width="50%" valign="top">🗺️ <b>One map of everything</b><br>Flights on great circles, trains and buses along real tracks, car journeys along the likeliest roads, stays, rental cars, photos (clusters or a heatmap), Timeline, activities and explored tiles, climbs, World Heritage sites and national parks, towns and countries (ISO, sovereign, or the Travelers' Century Club). In 2D, or 3D on a globe with real terrain.</td><td width="50%" valign="top">🧳 <b>Trips, found by themselves</b><br>Runs of days away, from all your data. A page per trip with its map (photo-to-photo moves along the roads, drives while you had a car) and a day-by-day story: flights, trains, rides with their weather, photos, where and how you slept, the song of the day.</td></tr>
 <tr><td width="50%" valign="top">🏙️ <b>Towns</b><br>Every town you have been to, with a page: its map, each visit, the stays, flights, activities, photos, the music you played and the code you wrote there.</td><td width="50%" valign="top">⛰️ <b>Climbs</b><br>1,091 famous cycling climbs: which you rode and which way up, your times against your FTP of that day and the record, a coloured profile, the weather and the photos you took on the way up.</td></tr>
 <tr><td width="50%" valign="top">🚴 <b>Sports and body</b><br>Garmin or Strava: Eddington numbers, records, best efforts, explored tiles; sleep and resting heart rate per day; the weather on every ride.</td><td width="50%" valign="top">📊 <b>Stats and curiosities</b><br>Per country and per year (a year in review), days by the sea and in the mountains, extremes, capitals, how far by each means, days per country and Schengen's 90 in 180, spending on stays, where you wrote code (even in the air). All of it, trip by trip, as a PDF to keep or print.</td></tr>
-<tr><td width="50%" valign="top">📅 <b>Planning</b><br>Coming trips: what is booked, what is missing (a check-in, a bed, the way there), the forecast, climbs and saved places nearby; a morning alert. A Today page for your phone that opens without a connection. A wish list of places, climbs and countries.</td><td width="50%" valign="top">🧹 <b>Your data, kept right</b><br>Add what nothing knows (even with only the year), suggestions from photos, albums and to-dos, one-click fixes for duplicates and gaps, backups in one file.</td></tr>
+<tr><td width="50%" valign="top">📅 <b>Planning</b><br>Coming trips: what is booked, what is missing (a check-in, a bed, the way there), the forecast, climbs and saved places nearby; a morning alert. All of Cairn as an app on your phone, with a Today page that opens without a connection. A wish list of places, climbs and countries.</td><td width="50%" valign="top">🧹 <b>Your data, kept right</b><br>Add what nothing knows (even with only the year), suggestions from photos, albums and to-dos, one-click fixes for duplicates and gaps, backups in one file.</td></tr>
 </table>
 
 <details open>
@@ -261,6 +261,7 @@ No account is needed for any of these; each is asked at most about once a second
 | `photos.js` | every photo's place and time (`data/photo_points.json`), its thumbnail and the whole photo |
 | `prep.js` | the coming trips: what is booked and missing, and the morning alert |
 | `todaypage.js`, `public/today.html`, `public/today.js`, `public/today-sw.js` | the Today page for your phone, and what keeps it there for when there is no connection |
+| `public/phonebar.js`, `public/phone.js`, `public/phone.css` | Cairn as an app on a phone: the bar at the bottom, photos over the page, files to the share sheet |
 | `spending.js` | what the stays cost, in euros |
 | `review.js`, `public/review.js` | a year in review |
 | `public/wish.js`, `imports/saved_places.py` | the wish list, and Google Maps' saved places |
@@ -789,9 +790,15 @@ Each missing thing has **Add to Things** (a `things:` link that makes the to-do 
 
 `/today` (**Trips → Coming trips → 📱 Today page**) is a small page for your phone: today and tomorrow of the trip you are on, or the first two days of the next one, then what is still missing and the later days, folded. A day has its flights, trains, buses and ferries (times where they happen, the seat, a map link to the airport or station), the bed you leave and the one you sleep in (name, street address, map), a rental car to pick up or return, the forecast and the to-dos due by then. Booking codes (the airline's first, then an agency's) and addresses copy with a tap.
 
-It opens **without a connection**: the page and the trip (and the trip after it) are kept in that browser, which works out the day by the phone's own clock, and says from when its copy is. That needs `https` (see [From anywhere](#from-anywhere-a-password-and-a-tunnel)) or `localhost`; over plain `http` the page works only online. On an iPhone: open it in Safari, **Share → Add to Home Screen**, then open it from there once and sign in. The copy holds your booking codes and addresses and opens without Cairn's password: **Remove the copy on this device** deletes it.
+It opens **without a connection**: the page and the trip (and the trip after it) are kept in that browser, which works out the day by the phone's own clock, and says from when its copy is. That needs `https` (see [From anywhere](#from-anywhere-a-password-and-a-tunnel)) or `localhost`; over plain `http` the page works only online. As an app: see [Cairn as an app on your phone](#cairn-as-an-app-on-your-phone). The copy holds your booking codes and addresses and opens without Cairn's password: **Remove the copy on this device** deletes it.
 
 The booking codes come from tripmail (or a boarding pass in your Wallet, which goes first), the addresses from the booking emails that give one. A stop Cairn could not find gets a map search by its name.
+
+### Cairn as an app on your phone
+
+Open any page of Cairn in Safari at its `https` address, **Share → Add to Home Screen** (on Android: Chrome's menu → **Add to Home screen**), then open Cairn from its icon and sign in once more (on an iPhone the app keeps a sign-in of its own). There is no browser around it: a bar at the bottom goes to **Today**, **Map**, **Trips**, **Stats** and, under **More**, the rest (Sports, Flights, Add, the wish list, placing photos, reload, sign out); the bar at the top has the way back and the settings. A page opened over a tab (a trip, a town, an airport, ...) has its own place in the history, so the phone's Back, or a swipe from the left edge, goes to the page before, where you had scrolled to. Photos open over the page (swipe for the next one, **Share** to keep it), and exports, reports and replays go to the phone's share sheet. It opens on Today; when Cairn cannot be reached, any page of it leads to the copy of Today on the phone. The rest of Cairn needs a connection.
+
+A phone's browser has the same bars.
 
 ### Spending
 
@@ -887,7 +894,7 @@ Add `--send mini:repos/contrail/data/<file>.json` to copy the result to the Mac 
 
 With those imports, **💡 To check** also lists the [days abroad on Spotify](#more-of-your-life-data-downloads) no trip explains and **Your Wallet**: seats and booking codes for your flights, and boarding passes and tickets Cairn has no trip for.
 
-On a phone the tabs scroll sideways (on a small one **+ Add** is a **+**), the cards stand two abreast, a trip's coming week of weather in one row, and the map's **Period** and **Layers** fold behind a button each. Elsewhere the number cards stand in even rows (six in one, eight in two of four). The map's standing labels (your places, the ten towns you spent most days in) never cover each other: where two would meet, the town further down the ten gives way until you zoom in. The tab you open first is drawn before the map, which takes a few seconds with a hundred thousand points; Cairn's bigger answers (the trains' tracks, the flights) are sent gzipped.
+On a phone the tabs are in a bar at the bottom ([Cairn as an app on your phone](#cairn-as-an-app-on-your-phone)), the cards stand two abreast, a trip's coming week of weather in one row, and the map's **Period** and **Layers** fold behind a button each. Elsewhere the number cards stand in even rows (six in one, eight in two of four). The map's standing labels (your places, the ten towns you spent most days in) never cover each other: where two would meet, the town further down the ten gives way until you zoom in. The tab you open first is drawn before the map, which takes a few seconds with a hundred thousand points; Cairn's bigger answers (the trains' tracks, the flights) are sent gzipped.
 
 ### Backup
 

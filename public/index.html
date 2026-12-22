@@ -2,12 +2,29 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Cairn</title>
+  <link rel="manifest" href="/today.webmanifest">
+  <link rel="apple-touch-icon" href="/today-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Cairn">
+  <meta name="theme-color" content="#0d0d1a">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Cellipse cx='32' cy='51' rx='21' ry='7' fill='%2394a3b8'/%3E%3Cellipse cx='31' cy='38.5' rx='16' ry='6.5' fill='%23cbd5e1'/%3E%3Cellipse cx='33' cy='27' rx='11.5' ry='5.5' fill='%2394a3b8'/%3E%3Cellipse cx='32' cy='17' rx='7.5' ry='4.5' fill='%2338bdf8'/%3E%3C/svg%3E">
   <script>
-    // reached through the tunnel and the login has ended: Cairn answers 401 (auth.js), the page reloads into the login
-    (() => { const f = window.fetch; window.fetch = (...a) => f(...a).then(r => { if (r.status === 401 && r.headers.get('X-Cairn-Login')) location.reload(); return r; }); })();
+    // reached through the tunnel and the login has ended: Cairn answers 401 (auth.js), the page reloads into the login;
+    // and while something is being fetched for longer than a moment, a line under the bar says so (on a phone: as an
+    // app there is no browser to show it)
+    (() => {
+      const f = window.fetch, waiting = new Set();
+      window.fetch = (...a) => {
+        const one = {}, timer = setTimeout(() => { waiting.add(one); document.documentElement.classList.add('fetching'); }, 300);
+        return f(...a).then(r => { if (r.status === 401 && r.headers.get('X-Cairn-Login')) location.reload(); return r; }).finally(() => {
+          clearTimeout(timer);
+          waiting.delete(one);
+          if (!waiting.size) document.documentElement.classList.remove('fetching');
+        });
+      };
+    })();
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,7 +35,9 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/phone.css">
   <script src="wrap.js"></script>
+  <script src="phone.js"></script>
   <script src="layers.js"></script>
   <script src="sports.js"></script>
   <script src="city.js"></script>
@@ -214,8 +233,11 @@
     .modal .settings-group input { accent-color: var(--accent); width: auto; margin: 0; padding: 0; flex: none; }
 
     /* --- Content --- */
-    main { padding-top: var(--nav-h); height: 100vh; }
-    .tab-content { display: none; height: calc(100vh - var(--nav-h)); overflow-y: auto; }
+    /* --bar-h: the phone's bar at the bottom (phone.css); dvh: what a phone's browser leaves of the screen */
+    main { padding-top: var(--nav-h); height: 100vh; height: 100dvh; }
+    .tab-content { display: none; height: calc(100vh - var(--nav-h) - var(--bar-h, 0px)); height: calc(100dvh - var(--nav-h) - var(--bar-h, 0px)); overflow-y: auto; }
+    #app-back, #app-title { display: none; }
+    #map-wait { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); color: var(--text2); z-index: 1; }
     .tab-content.active { display: flex; flex-direction: column; }
 
     /* --- Map --- */
@@ -287,6 +309,11 @@
     #map3d-panel .map3d-views { display: flex; gap: 6px; }
     #map3d-panel .map3d-views .btn { padding: 6px 10px; font-size: 12px; }
     #map3d-panel .map3d-note { margin: 0; font-size: 11px; line-height: 1.35; color: var(--text2); max-width: 190px; }
+    #map3d-panel .map3d-more { display: none; }
+    @media (max-width: 700px) {
+      #map3d-panel .map3d-more { display: block; }
+      #map3d-panel:not(.open) > :not(.map3d-back, .map3d-more) { display: none; }
+    }
     .maplibregl-popup-content { background: var(--surface); color: var(--text); }
     .map-legend .group { font-weight: 600; margin-top: 2px; }
     .map-legend .child { padding-left: 18px; }
@@ -352,8 +379,11 @@
     .airline-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 16px; }
     .base-map { height: 240px; margin-top: 8px; border-radius: 8px; }
     .base-spot { display: block; margin-top: 4px; }
+    #pp-body :is(select, input[type="text"], input[type="search"]) { font: inherit; color: var(--text); background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; padding: 6px 9px; max-width: 100%; }
     .pp-thumbs { display: flex; flex-wrap: wrap; gap: 4px; }
     .pp-ph { position: relative; width: 104px; height: 104px; border-radius: 6px; overflow: hidden; cursor: pointer; background: var(--surface2, #222); outline: 3px solid transparent; outline-offset: -3px; }
+    .pp-ph { touch-action: manipulation; }
+    #pp-go { display: none; }
     .pp-ph img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
     .pp-ph.sel { outline-color: var(--accent); }
     .pp-ph.sel::after { content: '✓'; position: absolute; top: 4px; right: 6px; color: #fff; font-weight: 700; text-shadow: 0 0 3px #000; }
@@ -871,21 +901,39 @@
       .prep-weather { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 4px; }
       .prep-weather span { min-width: 0; padding: 4px 2px; }
     }
-    /* small phones: the logo's mark and Add's word give way, so every tab fits in the bar */
-    @media (max-width: 480px) {
-      .logo { display: none; }
-      nav { gap: 4px; padding: 0 6px; }
-      .tabs { gap: 2px; }
-      .tab { padding: 6px 7px; }
-      .nav-right .theme-btn { padding: 4px 3px; }
-      .tab-add { font-size: 0 !important; padding: 4px 10px !important; margin-left: 2px; }
-      .tab-add::before { content: '+'; font-size: 18px; line-height: 1; font-weight: 600; }
+    /* phones: the tabs in the bar at the bottom (phone.css); at the top the way back and the page's name, clear of
+       the notch; boxes to type in at 16px, below which an iPhone zooms the page in */
+    .tab-content { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }  /* a phone on its side */
+    nav { padding-left: max(20px, env(safe-area-inset-left)); padding-right: max(20px, env(safe-area-inset-right)); }
+    @media (max-width: 700px) {
+      :root { --nav-h: calc(46px + env(safe-area-inset-top)); }
+      nav { padding: env(safe-area-inset-top) 8px 0; gap: 8px; }
+      nav .logo, nav .tabs { display: none; }
+      #app-title { display: block; flex: 1; min-width: 0; font-size: 16px; font-weight: 650; padding-left: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .over-tab #app-back { display: block; flex-shrink: 0; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 16px; font-weight: 500; cursor: pointer; }
+      .nav-right .theme-btn { min-width: 40px; min-height: 44px; }
+      .fetching nav::after { content: ''; position: absolute; left: 0; bottom: -2px; width: 30%; height: 2px; background: var(--accent); animation: fetching 1.1s ease-in-out infinite alternate; }
+      @keyframes fetching { to { left: 70%; } }
+      .sp-head .page-back { display: none; }
+      :is(#tab-sports, #tab-trips, #tab-add, #tab-flights) h2 { display: none; }  /* the bar says it */
+      .sp-head:not(:has(> :not(h2, .page-back))) { margin-bottom: 14px; }
+      .stat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea { font-size: 16px !important; }
+      .map-legend :is(select, input[type="date"]) { height: 30px; }
+      .toast { left: 16px; right: 16px; bottom: calc(var(--bar-h) + 12px); text-align: center; transform: translateY(160px); }
+      .modal-backdrop { padding-top: env(safe-area-inset-top); }
+      .modal { max-width: calc(100vw - 24px); max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px); }
+      .replay { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+      .del-btn { min-width: 36px; min-height: 36px; }
+      #pp-go:not([hidden]) { display: block; position: fixed; bottom: calc(var(--bar-h) + 12px); left: 50%; transform: translateX(-50%); white-space: nowrap; z-index: 5; box-shadow: var(--shadow); }
     }
   </style>
 </head>
 <body>
 
 <nav>
+  <button id="app-back" type="button" onclick="document.querySelector('.tab-content.active .page-back')?.click()"></button>
+  <span id="app-title"></span>
   <div class="logo"><svg width='20' height='20' style='vertical-align:-4px;margin-right:6px' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='none'/><ellipse cx='32' cy='51' rx='21' ry='7' fill='#94a3b8'/><ellipse cx='31' cy='38.5' rx='16' ry='6.5' fill='#cbd5e1'/><ellipse cx='33' cy='27' rx='11.5' ry='5.5' fill='#94a3b8'/><ellipse cx='32' cy='17' rx='7.5' ry='4.5' fill='#38bdf8'/></svg>Cairn</div>
   <div class="tabs">
     <button class="tab active" data-tab="map">Map</button>
@@ -906,6 +954,7 @@
   <!-- MAP -->
   <div id="tab-map" class="tab-content active">
     <div id="map" data-basemap="auto"></div>
+    <p id="map-wait" role="status">Loading the map…</p>
     <div id="map3d" hidden><div id="map3d-canvas"></div><div id="map3d-panel" class="map-legend"></div></div>
   </div>
 
@@ -1001,7 +1050,7 @@
   <div id="tab-wish" class="tab-content">
     <div class="stats-page">
       <div class="sp-head">
-        <button class="btn btn-ghost" onclick="document.querySelector('.tab[data-tab=&quot;trips&quot;]').click()">← Trips</button>
+        <button class="btn btn-ghost page-back" data-home="trips" onclick="goBack(closeTrip)">← Trips</button>
         <h2>Wish list</h2>
       </div>
       <div id="wish-body"></div>
@@ -1012,7 +1061,7 @@
   <div id="tab-place-photos" class="tab-content">
     <div class="stats-page pp-page">
       <div class="sp-head">
-        <button class="btn btn-ghost" onclick="document.querySelector('.tab[data-tab=&quot;trips&quot;]').click()">← Trips</button>
+        <button class="btn btn-ghost page-back" data-home="trips" onclick="goBack(closeTrip)">← Trips</button>
         <h2>Place photos</h2>
       </div>
       <p class="sp-note" style="margin: -12px 0 16px">Your photos with no place: select them, then place them in a town, drag them onto the map, or remove them from Cairn.</p>
@@ -1024,7 +1073,7 @@
   <div id="tab-year" class="tab-content">
     <div class="stats-page">
       <div class="sp-head">
-        <button class="btn btn-ghost" onclick="closeYear()">← Stats</button>
+        <button class="btn btn-ghost page-back" data-home="stats" onclick="goBack(closeYear)">← Stats</button>
         <h2 id="year-title"></h2>
         <select id="year-pick" aria-label="Year"></select>
       </div>
@@ -1043,7 +1092,7 @@
   <div id="tab-trip" class="tab-content">
     <div class="stats-page">
       <div class="sp-head">
-        <button class="btn btn-ghost" onclick="closeTrip()">← Trips</button>
+        <button class="btn btn-ghost page-back" data-home="trips" onclick="goBack(closeTrip)">← Trips</button>
         <h2 id="trip-title"></h2>
         <button class="btn btn-ghost" onclick="tripOnMap()">Show on the map</button>
         <button class="btn btn-ghost trip-extra" onclick="printJournal()" title="The trip day by day, to print or save as a PDF">🖨️ Journal</button>
@@ -1060,7 +1109,7 @@
   <div id="tab-city" class="tab-content">
     <div class="stats-page">
       <div class="sp-head">
-        <button class="btn btn-ghost back-tab" onclick="closeCityReport()">← Map</button>
+        <button class="btn btn-ghost page-back" onclick="goBack(closeCityReport)">← Map</button>
         <h2 id="city-title"></h2>
         <button class="btn btn-ghost" onclick="closeCityReport(true)">Show on the map</button>
       </div>
@@ -1073,7 +1122,7 @@
   <div id="tab-airport" class="tab-content">
     <div class="stats-page">
       <div class="sp-head">
-        <button class="btn btn-ghost back-tab" onclick="closeAirport()">← Map</button>
+        <button class="btn btn-ghost page-back" onclick="goBack(closeAirport)">← Map</button>
         <h2 id="airport-title"></h2>
         <button class="btn btn-ghost" onclick="closeAirport(true)">Show on the map</button>
       </div>
@@ -1086,7 +1135,7 @@
   <div id="tab-airline" class="tab-content">
     <div class="stats-page">
       <div class="sp-head">
-        <button class="btn btn-ghost back-tab" onclick="closeAirline()">← Map</button>
+        <button class="btn btn-ghost page-back" onclick="goBack(closeAirline)">← Map</button>
         <h2 id="airline-title" class="airline-title"></h2>
       </div>
       <p class="sp-note" id="airline-sub" style="margin: -12px 0 20px"></p>
@@ -1098,7 +1147,7 @@
   <div id="tab-country" class="tab-content">
     <div class="stats-page">
       <div class="sp-head">
-        <button class="btn btn-ghost back-tab" onclick="closeCountry()">← Map</button>
+        <button class="btn btn-ghost page-back" onclick="goBack(closeCountry)">← Map</button>
         <h2 id="country-title"></h2>
         <button class="btn btn-ghost" onclick="closeCountry(true)">Show on the map</button>
       </div>
@@ -1111,7 +1160,7 @@
   <div id="tab-activity" class="tab-content">
     <div class="stats-page">
       <div class="sp-head">
-        <button class="btn btn-ghost back-tab" onclick="closeActivity()">← Map</button>
+        <button class="btn btn-ghost page-back" onclick="goBack(closeActivity)">← Map</button>
         <h2 id="activity-title"></h2>
         <button class="btn btn-ghost" onclick="closeActivity(true)">Show on the map</button>
       </div>
@@ -1124,7 +1173,7 @@
   <div id="tab-climb" class="tab-content">
     <div class="stats-page">
       <div class="sp-head">
-        <button class="btn btn-ghost" onclick="closeClimb()">← Sports</button>
+        <button class="btn btn-ghost page-back" data-home="sports" onclick="goBack(closeClimb)">← Sports</button>
         <h2 id="climb-title"></h2>
         <button class="btn btn-ghost" onclick="closeClimb(true)">Show on the map</button>
       </div>
@@ -1362,6 +1411,7 @@ function applyTheme(theme) {
   const before = document.documentElement.dataset.theme, oldTone = typeof mapTone === 'function' ? mapTone() : null;
   document.documentElement.dataset.theme = theme;
   document.getElementById('theme-toggle').textContent = theme === 'dark' ? '☀️' : '🌙';
+  document.querySelector('meta[name="theme-color"]').content = getCSSVar('--surface');  // the phone's status bar
   if (before && before !== theme && typeof themeBasemap === 'function') themeBasemap(before, theme);
   if (document.getElementById('tab-stats').classList.contains('active')) renderStats();
   if (document.getElementById('tab-sports').classList.contains('active') && typeof renderSports === 'function') renderSports();
@@ -1389,7 +1439,8 @@ const TRAVEL_MODES = {
 const modeTag = k => `<span class="mode-tag" style="--c: var(${(TRAVEL_MODES[k] || TRAVEL_MODES.bus)[1]})">${(TRAVEL_MODES[k] || TRAVEL_MODES.bus)[0]}</span>`;
 const groundLayer = Object.fromEntries(Object.keys(groundModes).map(m => [m, L.layerGroup()]));
 
-applyTheme(localStorage.getItem('theme') || 'dark');
+// none chosen: dark, or on a phone the phone's own, as the Today page has
+applyTheme(localStorage.getItem('theme') || (onPhone() && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
 
 let allFlights  = [];
 let allAirports = {};
@@ -1404,38 +1455,106 @@ let sortCol = 'date', sortDir = -1; // -1 = desc
 // --- Tabs ---
 
 // each tab has its own address (/stats, /sports, ...: app.js serves the page there too), so a link shows where you
-// are and opens there; a page over a tab keeps its #part (/trips#trip=...). Back goes to the tab before.
+// are and opens there; a page over a tab keeps its #part (/trips#trip=...). Each has its own entry in the browser's
+// history, so Back (a phone's swipe from the edge too) goes to the page or tab before, scrolled to where you were.
 const tabPath = tab => (tab === 'map' ? '/' : '/' + tab);
 const tabOfPath = () => { const t = location.pathname.replace(/^\/|\/$/g, ''); return document.querySelector(`.tab[data-tab="${t}"]`) ? t : 'map'; };
-let tabFromHistory = false;
+const tabName = tab => document.querySelector(`.tab[data-tab="${tab}"]`).textContent.replace(/^\+\s*/, '').trim();
+const PAGES = [[/^#trip=(\d{4}-\d\d-\d\d)$/, id => openTrip(id)], [/^#city=(\d+)$/, id => openCityReport(+id)], [/^#airport=([A-Z0-9]{3})$/, code => openAirport(code)],
+  [/^#airline=(.+)$/, name => openAirline(decodeURIComponent(name))], [/^#country=([A-Za-z]{2}|\d+)$/, cc => openCountry(cc)], [/^#activity=(\d+)$/, id => openActivity(id)],
+  [/^#climb=(Q\d+)$/, id => openClimb(id)], [/^#year=(\d{4})$/, y => openYear(+y)], [/^#wish$/, () => openWish()], [/^#place-photos/, () => openPlacePhotos()]];
+const scrolls = new Map();  // address -> how far its page was scrolled
+let tabFromHistory = false, shownAt = location.href, wentBackTo = '';
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
 document.querySelectorAll('.tab[data-tab]').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
-    if (!tabFromHistory && location.pathname !== tabPath(btn.dataset.tab)) history.pushState(null, '', tabPath(btn.dataset.tab));
+    const path = tabPath(btn.dataset.tab);
+    if (!tabFromHistory && (location.pathname !== path || location.hash)) history.pushState(null, '', path);
     if (btn.dataset.tab === 'map' && map) setTimeout(() => map.invalidateSize(), 50);
     if (btn.dataset.tab === 'sports') renderSports();
     if (btn.dataset.tab === 'stats') renderCuriosities();
+    pageShown();
   });
 });
+
+// a page over the tabs is on screen (its open function calls this): its own entry in the history, unless Back, a
+// link or a reload brought it here
+function pageAddress(hash) {
+  const back = location.hash === hash;
+  if (!back) history.pushState({ page: (history.state?.page || 0) + 1 }, '', hash);
+  pageShown(!back);
+}
+
+// after any change of tab or page: the scroll, the bars and the ← button's name
+function pageShown(fresh = false) {
+  const page = document.querySelector('.tab-content.active'), want = wentBackTo === location.href ? scrolls.get(location.href) || 0 : 0;
+  if (fresh || wentBackTo === location.href) scrollWhenReady(page, want);
+  wentBackTo = '';
+  shownAt = location.href;
+  const depth = history.state?.page || 0;
+  document.querySelectorAll('.page-back').forEach(b => { b.textContent = '← ' + (depth > 1 ? 'Back' : tabName(!depth && b.dataset.home || tabOfPath())); });
+  const back = page.querySelector('.page-back');
+  document.getElementById('app-back').textContent = back ? back.textContent.replace('← ', '‹ ') : '';
+  document.body.classList.toggle('over-tab', !!back);
+  const part = /^#(wish|place-photos)/.exec(location.hash);
+  window.markPlace?.(part ? part[1] : tabOfPath());
+  barTitle();
+}
+
+// what a page shows comes in pieces: scrolled as soon as it is long enough, unless you scroll it yourself first
+function scrollWhenReady(page, top) {
+  page.scrollTop = top;
+  if (!top) return;
+  const until = Date.now() + 5000, stop = () => clearInterval(timer);
+  const timer = setInterval(() => {
+    if (!page.classList.contains('active') || page.scrollTop >= top - 2 || Date.now() > until) return stop();
+    page.scrollTop = top;
+  }, 80);
+  ['touchstart', 'wheel'].forEach(t => page.addEventListener(t, stop, { once: true, passive: true }));
+}
+document.addEventListener('scroll', e => {
+  if (!e.target.classList?.contains('tab-content') || !e.target.classList.contains('active')) return;
+  scrolls.set(shownAt, e.target.scrollTop);
+  barTitle();
+}, { capture: true, passive: true });
+
+// a page's ← button: Back, when it was opened from here; opened by a link, to its tab
+function goBack(close) {
+  if (history.state?.page) history.back(); else close();
+}
+
+window.addEventListener('popstate', () => {
+  if (closePhoto() || location.href === shownAt) return;
+  wentBackTo = location.href;
+  for (const [re, open] of PAGES) { const m = re.exec(location.hash); if (m) return open(m[1]); }
+  showTabOfPath();
+});
 function showTabOfPath() {
-  const tab = tabOfPath(), btn = document.querySelector(`.tab[data-tab="${tab}"]`);
-  if (btn.classList.contains('active')) return;  // the same tab: a page over it (a trip, Place photos) stays open
+  const tab = tabOfPath();
+  if (document.getElementById('tab-' + tab).classList.contains('active')) return pageShown();
   tabFromHistory = true;
-  btn.click();
+  document.querySelector(`.tab[data-tab="${tab}"]`).click();
   tabFromHistory = false;
 }
-// a page's ← button goes back to the tab it was opened from: named after it
-function labelBackButtons() {
-  const t = document.querySelector(`.tab[data-tab="${tabOfPath()}"]`);
-  document.querySelectorAll('.back-tab').forEach(b => { b.textContent = '← ' + t.textContent.replace(/^\+\s*/, '').trim(); });
-}
-document.querySelectorAll('.tab[data-tab]').forEach(b => b.addEventListener('click', labelBackButtons));
-labelBackButtons();
-window.addEventListener('popstate', showTabOfPath);  // Back and Forward between tabs (a #part alone changes no tab)
-if (tabOfPath() !== 'map') setTimeout(showTabOfPath, 0);
+
+// the bar at the bottom (phonebar.js): a place in this page, without opening it anew; false: not in this page
+window.goPlace = place => {
+  if (place === 'wish') openWish();
+  else if (place === 'place-photos') openPlacePhotos();
+  else {
+    const btn = document.querySelector(`.tab[data-tab="${place}"]`), page = document.getElementById('tab-' + place);
+    if (!btn) return false;
+    if (page.classList.contains('active')) page.scrollTo({ top: 0, behavior: 'smooth' }); else btn.click();
+  }
+  return true;
+};
+new MutationObserver(barTitle).observe(document.querySelector('main'), { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+if (tabOfPath() !== 'map') setTimeout(showTabOfPath, 0); else pageShown();
 
 // --- TripIt iCal ---
 
@@ -1543,11 +1662,7 @@ document.getElementById('report-pdf').addEventListener('click', async e => {
     const r = await fetch('/api/report.pdf' + reportQuery());
     if (r.status === 501) { status.textContent = 'No Chrome here to make it: the report opens as a page, save it as a PDF from there.'; window.open('/report' + reportQuery(), '_blank', 'noopener'); return; }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
-    const url = URL.createObjectURL(await r.blob()), a = document.createElement('a');
-    a.href = url;
-    a.download = (r.headers.get('Content-Disposition') || '').match(/filename="?([^";]+)/)?.[1] || 'cairn.pdf';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60e3);
+    await saveFile(await r.blob(), (r.headers.get('Content-Disposition') || '').match(/filename="?([^";]+)/)?.[1] || 'cairn.pdf');
     status.textContent = '';
   } catch (err) {
     status.textContent = `Could not make it: ${err.message}`;
@@ -2517,6 +2632,7 @@ async function init() {
   const tabs = () => { renderStats(); renderTopCities(); renderCountryStats(); renderCountryYears(); initSports(); renderTable(); };
   if (tabOfPath() !== 'map') { tabs(); await new Promise(r => setTimeout(r, 50)); }
   initMap();
+  document.getElementById('map-wait').remove();
   loadStrava();  // thousands of activities: after the rest of the map is up
   fetch('/api/drives').then(r => (r.ok ? r.json() : [])).then(d => { allDrives = d; drawGround(); }).catch(() => {});  // takes a few seconds the first time
   if (tabOfPath() === 'map') tabs();
@@ -2527,6 +2643,6 @@ async function init() {
 
 init().catch(console.error);
 </script>
-
+<script src="/phonebar.js"></script>
 </body>
 </html>

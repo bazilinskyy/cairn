@@ -488,11 +488,8 @@ async function saveReplay() {
   rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
   rec.onstop = () => {
     const ext = type.startsWith('video/mp4') ? 'mp4' : 'webm', blob = new Blob(chunks, { type: type.split(';')[0] });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${tripShown.start} ${tripShown.name}`.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') + '.' + ext;
-    if (chunks.length) { a.click(); toast(`Saved ${a.download}`); }
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    const name = `${tripShown.start} ${tripShown.name}`.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') + '.' + ext;
+    if (chunks.length) saveFile(blob, name).then(() => installed() || toast(`Saved ${name}`));
     if (replay) { replay.recording = false; replay.onEnd = null; }
     box.querySelectorAll('select, [data-save], [data-seek]').forEach(el => { el.disabled = false; });
   };

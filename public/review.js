@@ -50,7 +50,7 @@ async function openYear(y) {
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === 'stats'));
   document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
   document.getElementById('tab-year').classList.add('active');
-  if (location.hash !== `#year=${y}`) history.replaceState(null, '', `#year=${y}`);
+  pageAddress(`#year=${y}`);
   document.getElementById('year-title').textContent = `${y} in review`;
   document.getElementById('year-pick').value = String(y);
   const body = document.getElementById('year-body');

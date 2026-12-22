@@ -250,10 +250,12 @@ function draw3dPanel() {
     photo: '📷 Photos', ride: '🚴 Cycling', run: '🏃 Running', walk: '🥾 Walks & hikes', sport: '🏅 Other sports', climb: '⛰️ Climbs',
     country: '🌍 Countries', city: '🏙️ Cities' };
   box.innerHTML = `<button class="btn btn-primary map3d-back" onclick="close3D()" title="Back to the 2D map (Esc)">← 2D map</button>` +
+    // a phone: the choices folded away, so that the globe is not behind them
+    `<button class="btn btn-ghost map3d-more" type="button" onclick="document.getElementById('map3d-panel').classList.toggle('open')">Layers ▾</button>` +
     `<div class="map3d-views" role="group" aria-label="View"><button class="btn ${view3d === 'globe' ? 'btn-primary' : 'btn-ghost'}" onclick="setView3d('globe')" ` +
     `aria-pressed="${view3d === 'globe'}">🌍 Globe</button><button class="btn ${view3d === 'flat' ? 'btn-primary' : 'btn-ghost'}" onclick="setView3d('flat')" ` +
     `aria-pressed="${view3d === 'flat'}">🗺️ Flat map</button></div>` +
-    `<p class="map3d-note">${view3d === 'globe' ? 'The earth as a ball.' : 'A flat map you can tilt (right-drag or Ctrl-drag).'}</p>` +
+    `<p class="map3d-note">${view3d === 'globe' ? 'The earth as a ball.' : 'A flat map you can tilt (right-drag or Ctrl-drag; two fingers on a phone).'}</p>` +
     (window.deck ? `<div class="map3d-views" role="group" aria-label="Flights"><button class="btn ${flights3d === 'air' ? 'btn-primary' : 'btn-ghost'}" onclick="setFlights3d('air')" ` +
       `aria-pressed="${flights3d === 'air'}">✈️ In the air</button><button class="btn ${flights3d === 'ground' ? 'btn-primary' : 'btn-ghost'}" onclick="setFlights3d('ground')" ` +
       `aria-pressed="${flights3d === 'ground'}">〰️ On the ground</button></div>` +

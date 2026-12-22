@@ -96,6 +96,7 @@ function renderSports() {
   if (!root) return;
   sportCharts.forEach(c => c.destroy());
   sportCharts = [];
+  if (!allActivities.length && !activitiesAsked) { root.innerHTML = '<p class="sp-note">Loading your activities…</p>'; return; }
   if (!allActivities.length) {
     const st = stravaStatus || {};
     root.innerHTML = `<div class="chart-section"><h3>No activities yet</h3><p class="sp-note">${st.garmin?.error

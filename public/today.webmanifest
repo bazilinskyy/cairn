@@ -1,6 +1,7 @@
 {
-  "name": "Cairn Today",
-  "short_name": "Today",
+  "id": "/today",
+  "name": "Cairn",
+  "short_name": "Cairn",
   "start_url": "/today",
   "scope": "/",
   "display": "standalone",

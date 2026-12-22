@@ -17,13 +17,13 @@ async function openActivity(id) {
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
   document.getElementById('tab-activity').classList.add('active');
-  if (location.hash !== `#activity=${d.id}`) history.replaceState(null, '', `#activity=${d.id}`);
+  pageAddress(`#activity=${d.id}`);
   renderActivity();
   window.scrollTo(0, 0);
 }
 
 function closeActivity(toMap = false) {
-  history.replaceState(null, '', location.pathname + location.search);
+  if (!toMap) history.replaceState(null, '', location.pathname + location.search);
   const id = activityShown?.id;
   document.querySelector(`.tab[data-tab="${toMap ? 'map' : tabOfPath()}"]`).click();  // else the tab it was opened from
   if (toMap && id) showActivityOnMap(Number(id));
@@ -118,7 +118,8 @@ function drawActivityProfile(p, kind) {
   const along = [0];  // km along the route at each of its points
   for (let i = 1; i < route.length; i++) along.push(along[i - 1] + L.latLng(route[i - 1]).distanceTo(route[i]) / 1000);
   const scale = along.length ? along[along.length - 1] / maxKm : 1;
-  svgEl.addEventListener('mousemove', e => {
+  svgEl.style.touchAction = 'pan-y';  // a finger along it reads it, up and down still scrolls the page
+  const readAt = e => {
     const r = svgEl.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, km = Math.max(0, Math.min(maxKm, (x - PAD) / (W - PAD - 8) * maxKm));
     const pt = pts.reduce((b, q) => (Math.abs(q.km - km) < Math.abs(b.km - km) ? q : b), pts[0]);
     cross.setAttribute('x1', xOf(pt.km)); cross.setAttribute('x2', xOf(pt.km)); cross.setAttribute('visibility', 'visible');
@@ -127,8 +128,9 @@ function drawActivityProfile(p, kind) {
       const want = pt.km * scale, i = Math.max(0, along.findIndex(k => k >= want));
       activityCursor.setLatLng(route[i]).addTo(activityMap);
     }
-  });
-  svgEl.addEventListener('mouseleave', () => { cross.setAttribute('visibility', 'hidden'); read.innerHTML = '&nbsp;'; if (activityCursor) activityCursor.remove(); });
+  };
+  ['pointerdown', 'pointermove'].forEach(t => svgEl.addEventListener(t, readAt));
+  svgEl.addEventListener('pointerleave', e => { if (e.pointerType === 'touch') return; cross.setAttribute('visibility', 'hidden'); read.innerHTML = '&nbsp;'; if (activityCursor) activityCursor.remove(); });
 }
 
 window.addEventListener('load', () => {

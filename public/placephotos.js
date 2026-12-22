@@ -25,7 +25,7 @@ async function openPlacePhotos() {
   document.getElementById('tab-place-photos').classList.add('active');
   // #place-photos=nothing / =unlikely / =found: the page with that Google filter chosen (the monthly reminder's link)
   const asked = (/^#place-photos=(nothing|unlikely|found)$/.exec(location.hash) || [])[1] || '';
-  if (!location.hash.startsWith('#place-photos')) history.replaceState(null, '', '#place-photos');
+  pageAddress(location.hash.startsWith('#place-photos') ? location.hash : '#place-photos');
   const box = document.getElementById('pp-body');
   box.innerHTML = '<p class="sp-note">Gathering your photos with no place…</p>';
   const d = await fetch('/api/photos/unplaced').then(r => (r.ok ? r.json() : null)).catch(() => null);
@@ -55,6 +55,7 @@ async function openPlacePhotos() {
     </div>
     <div class="pp-cols">
       <div id="pp-grid"></div>
+      <button class="btn btn-primary" id="pp-go" type="button" hidden onclick="document.querySelector('.pp-panel').scrollIntoView({ behavior: 'smooth' })"></button>
       <div class="pp-side">
         <div class="chart-section pp-panel">
           <div id="pp-sel">Nothing selected</div>
@@ -63,8 +64,9 @@ async function openPlacePhotos() {
           <div id="pp-choices"></div>
           <input id="pp-town" type="search" placeholder="Place them in a town…" autocomplete="off" aria-label="Town">
           <div id="pp-towns"></div>
-          <p class="sp-note">Or drag photos onto the map to place them at that exact spot. Dragging a selected photo moves
-            all of the selection; double-click a photo to see it whole.</p>
+          <p class="sp-note">${matchMedia('(pointer: coarse)').matches ? 'Or tap the map to place them at that exact spot; double-tap a photo to see it whole.'
+            : `Or drag photos onto the map to place them at that exact spot (or click the map). Dragging a selected photo moves
+            all of the selection; double-click a photo to see it whole.`}</p>
           <div id="pp-map" class="mini-map"></div>
           <div id="pp-undo"></div>
           <p class="sp-note">Places are kept in Cairn at once and written into Apple Photos on this Mac in the background.
@@ -148,7 +150,7 @@ function ppDraw() {
     + (!days.length ? '<p class="sp-note">No photos without a place here.</p>' : '');
   grid.querySelectorAll('.pp-ph').forEach(el => {
     el.onclick = e => ppClick(el, e);
-    el.ondblclick = () => window.open(`/api/photos/unplaced/${el.dataset.id}/full`, '_blank');
+    el.ondblclick = () => openPhoto(`/api/photos/unplaced/${el.dataset.id}/full`);
     el.ondragstart = e => {
       const ids = pp.selected.has(el.dataset.id) ? [...pp.selected] : [el.dataset.id];
       e.dataTransfer.setData('text/plain', JSON.stringify(ids));
@@ -213,7 +215,10 @@ function ppCount() {
     (pp.shown.length !== pp.photos.length ? ` · ${pp.shown.length.toLocaleString()} shown` : '');
   document.getElementById('pp-nearcount').textContent = pp.photos.filter(p => p.near).length.toLocaleString();
   const n = pp.selected.size, near = pp.photos.filter(p => p.near && pp.selected.has(p.id)).length;
-  document.getElementById('pp-sel').innerHTML = n ? `<b>${n.toLocaleString()} selected</b>` : 'Nothing selected: click photos, shift-click for a run, or tick a day';
+  document.getElementById('pp-sel').innerHTML = n ? `<b>${n.toLocaleString()} selected</b>` : (matchMedia('(pointer: coarse)').matches ? 'Nothing selected: tap photos, or tick a day' : 'Nothing selected: click photos, shift-click for a run, or tick a day');
+  const go = document.getElementById('pp-go');  // on a phone the panel is above the photos: back to it
+  go.hidden = !n;
+  go.textContent = `${n.toLocaleString()} selected · place ${n > 1 ? 'them' : 'it'} ↑`;
   document.getElementById('pp-nearsel').innerHTML = near ? `<button class="btn btn-ghost" onclick="ppPlaceNear(pp.photos.filter(p => p.near && pp.selected.has(p.id)).map(p => p.id))"
     title="Each where a photo with a place was taken within half an hour of it">📍 Place ${near === n ? (n > 1 ? 'them' : 'it') : `${near.toLocaleString()} of them`} at nearby photos' spots</button>` : '';
   document.getElementById('pp-removesel').innerHTML = n ? `<button class="btn btn-ghost pp-remove" onclick="ppRemove([...pp.selected])"
@@ -334,6 +339,15 @@ function ppMap() {
   addBasemap(pp.map);
   pp.markers = L.layerGroup().addTo(pp.map);
   pp.undo.forEach(u => u.marker && u.marker.addTo(pp.markers));
+  pp.map.on('click', e => {  // where there is no dragging (a phone): the selection to the spot tapped, asked first
+    const n = pp.selected.size, at = e.latlng.wrap();
+    if (!n) return;
+    const b = document.createElement('button');
+    b.className = 'btn btn-primary';
+    b.textContent = `Place ${n.toLocaleString()} photo${n > 1 ? 's' : ''} here`;
+    b.onclick = () => { pp.map.closePopup(); ppPlace([...pp.selected], at.lat, at.lng, ''); };
+    L.popup().setLatLng(e.latlng).setContent(b).openOn(pp.map);
+  });
   el.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('pp-drop'); });
   el.addEventListener('dragleave', () => el.classList.remove('pp-drop'));
   el.addEventListener('drop', e => {
@@ -353,4 +367,3 @@ window.addEventListener('load', () => {
   }));
   if (location.hash.startsWith('#place-photos')) setTimeout(openPlacePhotos, 500);
 });
-window.addEventListener('hashchange', () => { if (location.hash.startsWith('#place-photos')) openPlacePhotos(); });  // the link opened in a page already open

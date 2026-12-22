@@ -13,7 +13,7 @@ function showAddKind(kind) {
   addKind = kind;
   if (location.pathname === '/add') {
     const search = ADD_PATHS[kind] ? '?' + ADD_PATHS[kind] : '';
-    if (location.search !== search) history.replaceState(null, '', '/add' + search + location.hash);
+    if (location.search !== search) history.replaceState(history.state, '', '/add' + search + location.hash);
   }
   document.querySelectorAll('.add-kinds [data-add]').forEach(b => b.className = `btn ${b.dataset.add === kind ? 'btn-primary' : 'btn-ghost'}`);
   document.getElementById('add-flight').hidden = kind !== 'flight';
@@ -656,7 +656,7 @@ window.addEventListener('load', () => {
   // the tab opened again: its address names the part shown; /add?fix opened from a link: that part
   document.querySelector('.tab[data-tab="add"]').addEventListener('click', () => setTimeout(() => {
     const search = ADD_PATHS[addKind] ? '?' + ADD_PATHS[addKind] : '';
-    if (location.pathname === '/add' && location.search !== search) history.replaceState(null, '', '/add' + search + location.hash);
+    if (location.pathname === '/add' && location.search !== search) history.replaceState(history.state, '', '/add' + search + location.hash);
   }, 0));
   const asked = Object.keys(ADD_PATHS).find(k => location.pathname === '/add' && location.search === '?' + ADD_PATHS[k]);
   if (asked) showAddKind(asked);

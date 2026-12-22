@@ -7,7 +7,7 @@ async function openWish() {
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === 'trips'));
   document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
   document.getElementById('tab-wish').classList.add('active');
-  if (location.hash !== '#wish') history.replaceState(null, '', '#wish');
+  pageAddress('#wish');
   const box = document.getElementById('wish-body');
   box.innerHTML = '<p class="sp-note">Gathering…</p>';
   const d = await fetch('/api/wishlist').then(r => (r.ok ? r.json() : null)).catch(() => null);

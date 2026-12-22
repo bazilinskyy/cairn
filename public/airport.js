@@ -12,13 +12,13 @@ function openAirport(iata) {
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
   document.getElementById('tab-airport').classList.add('active');
-  if (location.hash !== `#airport=${iata}`) history.replaceState(null, '', `#airport=${iata}`);
+  pageAddress(`#airport=${iata}`);
   renderAirport();
   window.scrollTo(0, 0);
 }
 
 function closeAirport(toAirport = false) {
-  history.replaceState(null, '', location.pathname + location.search);
+  if (!toAirport) history.replaceState(null, '', location.pathname + location.search);
   document.querySelector(`.tab[data-tab="${toAirport ? 'map' : tabOfPath()}"]`).click();  // else the tab it was opened from
   const ap = allAirports[airportShown];
   if (toAirport && ap) setTimeout(() => map.setView([ap.lat, ap.lon], 10), 80);
