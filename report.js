@@ -326,7 +326,7 @@ ${shown.length ? `<div class="photos">${shown.map(p => `<img src="/api/photos/${
     const contents = [...groups].map(([y, ts]) => `<div class="toc-year"><a class="y" href="#year-${y}">${y}</a>${ts.map(t =>
       `<a href="#trip-${esc(t.id)}"><span>${dayShort(t.start)}</span> ${flagsOf(t, 4)} ${esc((t.countries || []).map(x => countryName(x.cc)).slice(0, 3).join(', ') || t.name)}</a>`).join('')}</div>`).join('');
     return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" href="/favicon.png">
 <title>Cairn · your travels${span ? ` ${span}` : ''}</title>
 <style>
 @page { size: A4; margin: 15mm 14mm 16mm;

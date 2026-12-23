@@ -30,7 +30,7 @@ test('without a password everything is open', async () => {
 test('the home screen icon of the Today page needs no login, its page and data do; signing out clears its copy', async () => {
   const s = await serve({ password: 'pw' });
   try {
-    for (const p of ['/today-icon.png', '/today.webmanifest']) assert.strictEqual((await fetch(`${s.base}${p}`)).status, 404, p);  // past the login (this test's app has no such file)
+    for (const p of ['/today-icon.png', '/apple-touch-icon.png', '/favicon.png', '/today.webmanifest']) assert.strictEqual((await fetch(`${s.base}${p}`)).status, 404, p);  // past the login (this test's app has no such file)
     for (const p of ['/today', '/today.js', '/today-sw.js', '/api/today']) assert.strictEqual((await fetch(`${s.base}${p}`)).status, 401, p);
     assert.strictEqual((await fetch(`${s.base}/logout`, { redirect: 'manual' })).headers.get('clear-site-data'), '"storage"');
   } finally { s.close(); }

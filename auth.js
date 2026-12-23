@@ -13,8 +13,8 @@ const COOKIE = 'cairn_auth';
 const WINDOW_MS = 15 * 60e3, PER_IP = 5, IN_ALL = 30;
 const DAY_MS = 86400e3, PER_DAY = 20;
 const RENEW_S = 3600;
-// the Today page's icon and name for a phone's home screen, which the phone may ask for without the login: nothing private
-const OPEN = new Set(['/today-icon.png', '/today.webmanifest']);
+// Cairn's icons and name for a phone's home screen, which the phone may ask for without the login: nothing private
+const OPEN = new Set(['/today-icon.png', '/apple-touch-icon.png', '/favicon.png', '/today.webmanifest']);
 
 const local = addr => /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ''));
 const digest = s => crypto.createHash('sha256').update(String(s)).digest();
@@ -62,6 +62,8 @@ function create({ password, days = 30, now = () => Date.now(), log = () => {} })
 
   const page = (next, error = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Cairn</title><meta name="robots" content="noindex">
+<link rel="manifest" href="/today.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" type="image/png" href="/favicon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cairn">
 <style>:root{color-scheme:light dark}body{font:16px system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f1f5f9;color:#0f172a}
 form{background:#fff;padding:28px 24px;border-radius:14px;box-shadow:0 2px 12px #0002;width:min(320px,calc(100vw - 32px));box-sizing:border-box}
 h1{font-size:20px;margin:0 0 16px}input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px}

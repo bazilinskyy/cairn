@@ -3,8 +3,8 @@
 // from the copy at once and a newer one fetched behind it, for the next time it opens. The rest of Cairn is never kept:
 // its pages come from Cairn, and when it cannot be reached you get the Today page instead of the browser's error,
 // which has no way back in an app without a browser around it.
-const CACHE = 'cairn-today-2';
-const SHELL = ['/today', '/today.js', '/phone.css?today', '/phonebar.js?today', '/today.webmanifest', '/today-icon.png'];
+const CACHE = 'cairn-today-3';
+const SHELL = ['/today', '/today.js', '/phone.css?today', '/phonebar.js?today', '/today.webmanifest', '/today-icon.png', '/apple-touch-icon.png', '/favicon.png'];
 const NOT_PAGES = /^\/(api|login|logout|report)(\/|$)/;
 
 // only the page itself, never the login a signed-out visit is sent to
