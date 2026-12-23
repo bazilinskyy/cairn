@@ -5,7 +5,8 @@
 // hour) and ends when the password changes (the signing key comes from it). Too many wrong passwords from one address
 // (or in all) block further tries for 15 minutes; 20 wrong in all within a day block every login from elsewhere until
 // they are a day old, Cairn restarts, or this computer asks `curl -X POST localhost:PORT/login/unlock` (a short
-// password, as four digits, would otherwise fall to guessing in days). Nothing here is stored on disk.
+// password, as four digits, would otherwise fall to guessing in days). Nothing here is stored on disk. The form has a
+// username field ("Cairn", out of sight) so a phone's password manager saves the password and fills it in.
 const crypto = require('crypto');
 
 const COOKIE = 'cairn_auth';
@@ -67,7 +68,9 @@ h1{font-size:20px;margin:0 0 16px}input{font:inherit;width:100%;box-sizing:borde
 button{font:inherit;width:100%;padding:10px;border:0;border-radius:8px;background:#0f172a;color:#fff;cursor:pointer}p{color:#b91c1c;margin:0 0 12px}
 @media (prefers-color-scheme:dark){body{background:#0f172a;color:#e2e8f0}form{background:#1e293b}input{background:#0f172a;color:#e2e8f0;border-color:#334155}button{background:#38bdf8;color:#0f172a}}</style></head>
 <body><form method="post" action="/login"><h1>Cairn</h1>${error ? `<p>${esc(error)}</p>` : ''}
-<input type="hidden" name="next" value="${esc(next)}"><input type="password" name="password" placeholder="Password" autocomplete="current-password" autofocus required>
+<input type="hidden" name="next" value="${esc(next)}">
+<input type="text" name="username" value="Cairn" autocomplete="username" readonly tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+<input type="password" name="password" placeholder="Password" autocomplete="current-password" autofocus required>
 <button>Sign in</button></form></body></html>`;
 
   // before every other route: the login page and form, then nothing else without a login
