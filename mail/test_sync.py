@@ -40,7 +40,7 @@ class FakeCalendar:
 
 class FakeCairn:
     def __init__(self, foreign=()):
-        self.flights, self.events, self.foreign, self.n = {}, {}, set(foreign), 0
+        self.flights, self.events, self.foreign, self.n, self.was = {}, {}, set(foreign), 0, {}
 
     def has_flight(self, flight, dep, arr, day):
         return (flight, dep, arr, day) in self.foreign or any(
@@ -52,8 +52,9 @@ class FakeCairn:
         self.events[self.n] = event_id
         return self.n
 
-    def update(self, cid, leg):
+    def update(self, cid, leg, was=""):
         self.flights[cid] = leg
+        self.was[cid] = was
 
     def delete(self, cid):
         del self.flights[cid]
@@ -102,9 +103,38 @@ def test_schedule_change_updates_and_notes():
     assert run(booking(new, kind="change"), state, cal, con, sender="Gotogate") == []
     l, notes = cal.events["ev1"]
     assert l.dep_local == D(2026, 11, 16, 18, 0)
-    assert notes == ["Updated 2026-10-21: schedule change (Gotogate)"]
-    assert con.flights[1].dep_local == D(2026, 11, 16, 18, 0)
-    assert state["legs"][0]["dep_local"] == "2026-11-16T18:00:00"
+    assert notes == ["Updated 2026-10-21: rescheduled, departs 18:00 (was 16:10) (Gotogate)"]
+    assert con.flights[1].dep_local == D(2026, 11, 16, 18, 0) and con.was[1] == "2026-11-16T16:10:00"
+    assert state["legs"][0]["dep_local"] == "2026-11-16T18:00:00" and state["legs"][0]["was"] == "2026-11-16T16:10:00"
+
+
+def test_a_departure_only_notice_moves_the_flight():
+    """VietJet's "will now depart at 20:00 23/12/2026": no arrival, the passengers named oddly; the booking code is
+    the owner's, and the flight keeps its length. A second notice keeps the time first booked as "was"."""
+    cal, con, state = FakeCalendar(), FakeCairn(), {}
+    run(booking(leg()), state, cal, con)
+    notice = Leg("KL1234", "AMS", "LIS", D(2026, 11, 16, 16, 40), None, ("ABC123",))
+    assert run(booking(notice, kind="booking", passengers=("Rights Protection Policy",)), state, cal, con, sender="KLM") == []
+    l, notes = cal.events["ev1"]
+    assert (l.dep_local, l.arr_local) == (D(2026, 11, 16, 16, 40), D(2026, 11, 16, 18, 25))
+    assert notes == ["Updated 2026-10-21: rescheduled, departs 16:40 (was 16:10) (KLM)"]
+    later = Leg("KL1234", "", "", D(2026, 11, 16, 17, 25), None, ("ABC123",))
+    run(booking(later, passengers=()), state, cal, con, sender="KLM")
+    l, notes = cal.events["ev1"]
+    assert (l.dep_local, l.arr_local) == (D(2026, 11, 16, 17, 25), D(2026, 11, 16, 19, 10))
+    assert notes[-1] == "Updated 2026-10-21: rescheduled, departs 17:25 (was 16:10) (KLM)"  # still from the time first booked
+    assert con.was[1] == "2026-11-16T16:10:00" and state["seen"]["KL1234@2026-11-16"]["dep_local"] == "2026-11-16T17:25:00"
+    back = Leg("KL1234", "AMS", "LIS", D(2026, 11, 16, 16, 10), None, ("ABC123",))
+    run(booking(back), state, cal, con, sender="KLM")
+    assert "was" not in state["legs"][0] and con.was[1] == ""  # moved back: no longer rescheduled
+
+
+def test_a_lookup_does_not_undo_a_new_departure():
+    cache = {"month": "2026-10", "count": 0, "flights": {"KL1234 2026-11-16": {"flight": "KL1234", "dep": "AMS", "arr": "LIS",
+             "dep_local": "2026-11-16T16:10:00", "arr_local": "2026-11-16T17:55:00"}}}
+    notice = booking(Leg("KL1234", "AMS", "LIS", D(2026, 11, 16, 20, 0), None, ("ABC123",)))
+    got = sync.enrich(notice, lambda *a: None, cache, NOW, 10).legs[0]
+    assert (got.dep_local, got.arr_local) == (D(2026, 11, 16, 20, 0), D(2026, 11, 16, 21, 45))
 
 
 def test_cancel_deletes_both():

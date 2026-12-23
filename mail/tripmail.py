@@ -844,8 +844,10 @@ class CairnHTTP:
         self._flights = None
         return f["id"]
 
-    def update(self, cid, leg):
-        self._call("PUT", self._path(cid), self._ground(leg) if leg.mode != "flight" else self._payload(leg))
+    def update(self, cid, leg, was=""):
+        """was: a rescheduled flight's departure as first booked ("" when it keeps it), for the Today page."""
+        body = self._ground(leg) if leg.mode != "flight" else {**self._payload(leg), "rescheduled_from": was.replace("T", " ")[:16]}
+        self._call("PUT", self._path(cid), body)
         self._flights = None
 
     def set_booking(self, cid, booking, before=""):

@@ -19,7 +19,8 @@ def _row(leg):
 
 def enrich(parsed, lookup, cache, now, limit):
     """Airports and times of each future leg from lookup(flight, day) -> Leg | None (AeroDataBox), for what the email
-    does not give: times only when it has none, airports only when it gives none. One lookup per flight and day, kept in cache; at most `limit` lookups per calendar month."""
+    does not give: times only when it has none (a departure alone keeps it, and the arrival moves with it), airports only
+    when it gives none. One lookup per flight and day, kept in cache; at most `limit` lookups per calendar month."""
     month = now.strftime("%Y-%m")
     if cache.get("month") != month:
         cache["month"], cache["count"] = month, 0
@@ -47,6 +48,10 @@ def enrich(parsed, lookup, cache, now, limit):
         # its schedule may be an old one (a flight looked up at 14:40 left at the ticket's 13:20)
         if hit and leg.dep_local and leg.arr_local:
             hit = None
+        if hit and leg.dep_local:  # a schedule change gives the new departure only: it wins, the arrival moves with it
+            shift = leg.dep_local - datetime.fromisoformat(hit["dep_local"])
+            legs.append(replace(leg, dep=hit["dep"], arr=hit["arr"], arr_local=datetime.fromisoformat(hit["arr_local"]) + shift))
+            continue
         legs.append(replace(leg, dep=hit["dep"], arr=hit["arr"], dep_local=datetime.fromisoformat(hit["dep_local"]),
                             arr_local=datetime.fromisoformat(hit["arr_local"])) if hit else leg)
     return replace(parsed, legs=legs)
@@ -147,6 +152,14 @@ def apply(parsed, sender, subject, received, state, cal, con, names, now, airpor
                 alerts.append(f"Cancellation for {leg.flight} not applied, its event was not made by tripmail: {where}")
         return alerts
 
+    filled = []  # a schedule change that gives the new departure only ("will now depart at 20:00"): the flight it
+    for leg in parsed.legs:  # moves keeps its length, so the arrival moves with it
+        e = owned(leg) if leg.mode == "flight" and leg.dep_local and not leg.arr_local else None
+        if e and e.get("dep_local") and e.get("arr_local") and leg.dep in ("", e["dep"]) and leg.arr in ("", e["arr"]):
+            shift = leg.dep_local - datetime.fromisoformat(e["dep_local"])
+            leg = replace(leg, dep=e["dep"], arr=e["arr"], arr_local=datetime.fromisoformat(e["arr_local"]) + shift)
+        filled.append(leg)
+    parsed = replace(parsed, legs=filled)
     complete = [l for l in parsed.legs if l.complete]
     prices = state.setdefault("prices", {})  # booking code -> price, from a receipt that has no trip in it (12go)
     price = getattr(parsed, "price", "")
@@ -189,14 +202,21 @@ def apply(parsed, sender, subject, received, state, cal, con, names, now, airpor
             e["codes"] = merge_codes(e["codes"], leg.codes)  # the event's notes get them in the calendar's pass
             if all(e[k] == v for k, v in _row(leg).items()):
                 continue
+            row = _row(leg)
+            if e.get("dep_local") != row["dep_local"]:  # rescheduled: the time first booked is kept, to show both
+                was = e.get("was") or e["dep_local"]
+                if was == row["dep_local"]:
+                    e.pop("was", None)  # moved back
+                else:
+                    e["was"] = was
             if e["event_id"]:
-                row = _row(leg)
-                what = ("schedule change" if e.get("dep_local") != row.get("dep_local") else
-                        "arrival time" if e.get("arr_local") != row.get("arr_local") else "airport")
+                what = (f"rescheduled, departs {row['dep_local'][11:16]}" + (f" (was {e['was'][11:16]})" if e.get("was") else "")
+                        if e.get("dep_local") != row["dep_local"] else
+                        "arrival time" if e.get("arr_local") != row["arr_local"] else "airport")
                 cal.update(e["event_id"], leg, f"Updated {now.date().isoformat()}: {what} ({sender})")
             if e["contrail_id"]:
-                con.update(e["contrail_id"], leg)
-            e.update(_row(leg))
+                con.update(e["contrail_id"], leg, e.get("was", ""))
+            e.update(row)
             continue
         notes = list(rebooked)
         prev = next((e for e in legs if set(e["codes"]) & set(leg.codes) and (e["dep"], e["arr"]) == (leg.dep, leg.arr)

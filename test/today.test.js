@@ -64,3 +64,12 @@ test('the map gets an address, else a name and town, else the hotel\'s own spot;
   assert.strictEqual(bedQuery({ name: 'Rosehip House', place: 'Jade Bay', country: 'Quillland' }), 'Rosehip House, Jade Bay, Quillland');
   assert.strictEqual(bedQuery(trip.beds[1]), '');
 });
+
+test('a rescheduled flight carries the time first booked, and only when it differs', () => {
+  const moved = [{ ...flights[0], date: '2027-03-10 23:30:00', rescheduled_from: '2027-03-10 22:45' }];
+  const c = [{ ...coming[0], flights: [{ ...coming[0].flights[0], date: moved[0].date }] }];
+  assert.strictEqual(bundle(c, { flights: moved, groundTrips, airports }).trips[0].rides[0].was, '2027-03-10 22:45');
+  const back = [{ ...moved[0], rescheduled_from: '2027-03-10 23:30' }];  // moved back, or Cairn's own time edited to match
+  assert.strictEqual(bundle(c, { flights: back, groundTrips, airports }).trips[0].rides[0].was, '');
+  assert.strictEqual(trip.rides[0].was, '');
+});

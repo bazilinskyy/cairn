@@ -22,7 +22,8 @@ function bundle(coming, { flights, groundTrips, airports, now = new Date() }) {
           const x = fl.get(f.id) || {};
           return { mode: 'flight', at: minute(f.date), arrival: landsAt(x, airports) || '', number: f.flight_number || '', airline: f.airline || '',
             from: { ...port(f.from), city: f.from_city || port(f.from).city }, to: { ...port(f.to), city: f.to_city || port(f.to).city },
-            booking: x.booking || '', seat: x.seat || '', checkin: f.checkin ? f.checkin.status : '' };
+            booking: x.booking || '', seat: x.seat || '', checkin: f.checkin ? f.checkin.status : '',
+            was: x.rescheduled_from && minute(x.rescheduled_from) !== minute(f.date) ? minute(x.rescheduled_from) : '' };  // tripmail: departure as first booked
         }),
         ...t.ground.map(g => {
           const x = gr.get(g.id) || {};

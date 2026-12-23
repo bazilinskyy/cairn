@@ -59,7 +59,10 @@ if (typeof document !== 'undefined') {
     const flight = r.mode === 'flight', from = flight ? `${r.from.city} ${r.from.code}` : r.from.name, to = flight ? `${r.to.city} ${r.to.code}` : r.to.name;
     const past = (r.arrival || '').length > 10 && r.arrival < now;
     const info = [`${WORD[r.mode] || 'Ride'}${r.number ? ` ${r.number}` : ''}`, r.airline, r.seat && `seat ${r.seat}`, r.checkin === 'done' && 'checked in'].filter(Boolean).join(' · ');
-    return `<div class="card${past ? ' past' : ''}"><div class="when">${ICON[r.mode] || '🚌'} ${time(r.at) || 'Time not known'}${time(r.arrival) ? ` → ${time(r.arrival)}` : ''}${plus > 0 ? ` <small class="dim">+${plus}</small>` : ''}</div>` +
+    // rescheduled (tripmail read the airline's notice): the time first booked struck through, and said in words
+    const was = r.was ? `<s class="dim">${esc(r.was.slice(0, 10) === r.at.slice(0, 10) ? time(r.was) : `${dayName(r.was.slice(0, 10))} ${time(r.was)}`)}</s> ` : '';
+    return `<div class="card${past ? ' past' : ''}${r.was ? ' moved' : ''}"><div class="when">${ICON[r.mode] || '🚌'} ${was}${time(r.at) || 'Time not known'}${time(r.arrival) ? ` → ${time(r.arrival)}` : ''}${plus > 0 ? ` <small class="dim">+${plus}</small>` : ''}</div>` +
+      (r.was ? `<div class="warn">🔄 Rescheduled: now departs ${esc(time(r.at))}${r.was.slice(0, 10) !== r.at.slice(0, 10) ? ` on ${esc(dayName(r.at.slice(0, 10)))}` : ''}, was ${esc(time(r.was))}</div>` : '') +
       `<div><b>${esc(from)} → ${esc(to)}</b></div><div class="dim">${esc(info)}</div>` +
       row(...r.booking.split(', ').map((c, i) => copy(i ? 'Also' : 'Booking', c)), mapLink(flight ? r.from.name || `${r.from.code} airport` : r.from.at ? r.from.at.join(',') : r.from.name, flight ? 'Airport' : r.mode === 'train' ? 'Station' : 'Start')) + '</div>';
   }

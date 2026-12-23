@@ -758,8 +758,24 @@ class TripDocs:
                 if desired[i].get("codes") != done[i]["spec"].get("codes"):
                     self.codes(done[i]["doc"], desired[i])
             done[i]["spec"] = desired[i]
+        for i in list(steps["update"]):  # rescheduled within its day: its row's date (and title) rewritten in place,
+            old, new = done[i]["spec"], desired[i]  # your price and comments kept
+            if not (old.get("what") == new.get("what") == "leg" and old.get("dep_local", "")[:10] == new.get("dep_local", "")[:10]
+                    and done[i]["doc"] in files and new["end"] >= today):
+                continue
+            t = self._table(done[i]["doc"], "transport")
+            how, r = leg_row(t, old) if t else (None, None)
+            if how == "done":
+                self.batch(done[i]["doc"], replace_cells(t, r, {"transport": new["title"], "date": new["date"], "price": new.get("price", "")}))
+                if new.get("codes") != old.get("codes"):
+                    self.codes(done[i]["doc"], new)
+                done[i]["spec"] = new
+                steps["update"].remove(i)
         for i in steps["remove"] + steps["update"]:
-            if done[i]["spec"]["end"] >= today and done[i]["doc"] in files:
+            # a flight or ride that has been is no longer wanted, but its row stays: only a cancelled one goes (a leg's
+            # "end" is its trip's, so it is still ahead while the trip goes on)
+            gone = i in steps["remove"] and done[i]["spec"].get("what") == "leg" and done[i]["spec"].get("dep_local", "9")[:10] < today
+            if done[i]["spec"]["end"] >= today and done[i]["doc"] in files and not gone:
                 self.remove(done[i]["doc"], done[i]["spec"])
             del done[i]
         order = lambda i: (desired[i]["start"], desired[i].get("dep_local", ""), desired[i].get("what") == "car")  # noqa: E731
