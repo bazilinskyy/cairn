@@ -269,6 +269,18 @@ function lookUpTrips() {
 
 // --- AeroDataBox lookup ---
 
+function actualTimes(f) {
+  const live = x => (x?.quality || []).includes('Live') && x?.revisedTime?.local;
+  const at = t => (t || '').slice(0, 16).replace(' ', 'T');
+  const dep = f.departure || {}, arr = f.arrival || {};
+  return {
+    status: f.status || '',
+    departure_actual: at(live(dep) ? dep.revisedTime.local : dep.runwayTime?.local),
+    arrival_actual: at(live(arr) ? arr.revisedTime.local : arr.runwayTime?.local),
+    arrival_actual_kind: live(arr) ? 'gate' : arr.runwayTime?.local ? 'runway' : ''
+  };
+}
+
 function lookupFlightAPI(flightNumber, date) {
   const fn = flightNumber.replace(/\s+/g, '').toUpperCase();
   const options = {
@@ -317,7 +329,10 @@ function lookupFlightAPI(flightNumber, date) {
             distance,
             duration,
             departure_time: f.departure?.scheduledTime?.local || '',
-            arrival_time:   f.arrival?.scheduledTime?.local   || ''
+            arrival_time:   f.arrival?.scheduledTime?.local   || '',
+            // what happened, for a flight that has been (tripmail's compensation check): off and on the gate when
+            // tracked live, else the runway times; status as AeroDataBox has it ("Arrived", "Canceled", ...)
+            ...actualTimes(f)
           });
         } catch (e) {
           reject(new Error('Failed to parse API response: ' + e.message));

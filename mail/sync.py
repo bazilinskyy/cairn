@@ -206,9 +206,10 @@ def apply(parsed, sender, subject, received, state, cal, con, names, now, airpor
             if e.get("dep_local") != row["dep_local"]:  # rescheduled: the time first booked is kept, to show both
                 was = e.get("was") or e["dep_local"]
                 if was == row["dep_local"]:
-                    e.pop("was", None)  # moved back
-                else:
-                    e["was"] = was
+                    for k in ("was", "was_arr", "was_at"):
+                        e.pop(k, None)  # moved back
+                else:  # with the arrival first booked, and the day of the latest change (for compensation: claims.py)
+                    e.update(was=was, was_arr=e.get("was_arr") or e["arr_local"], was_at=received.isoformat())
             if e["event_id"]:
                 what = (f"rescheduled, departs {row['dep_local'][11:16]}" + (f" (was {e['was'][11:16]})" if e.get("was") else "")
                         if e.get("dep_local") != row["dep_local"] else

@@ -15,6 +15,8 @@ class Airport:
     city: str
     tz: str
     country: str = ""
+    lat: float = 0.0
+    lon: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -78,7 +80,7 @@ def load_airports(path, zone=None):
             if len(row) > 11 and re.fullmatch(r"[A-Z]{3}", row[4]):
                 tz = row[11] if "/" in row[11] else zone(float(row[6]), float(row[7])) if zone else ""
                 if tz:
-                    out[row[4]] = Airport(row[1], row[2], tz, row[3])
+                    out[row[4]] = Airport(row[1], row[2], tz, row[3], float(row[6]), float(row[7]))
     return out
 
 

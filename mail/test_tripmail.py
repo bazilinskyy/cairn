@@ -574,6 +574,37 @@ def test_jobs_keep_when_a_failure_began_and_say_how_to_fix_a_login():
     assert tripmail.json.loads(path.read_text())["suggestions"]["ok"] is True
 
 
+def test_landings_looked_up_and_claims_made():
+    from datetime import date, datetime as dt
+    from zoneinfo import ZoneInfo
+    import test_claims
+    ap = test_claims.AIRPORTS
+    seen = {"TP1@2027-03-01": {"flight": "TP1", "dep": "AMS", "arr": "LIS", "dep_local": "2027-03-01T11:00",
+                               "arr_local": "2027-03-01T13:00", "codes": ["QX1Z2Y"]},
+            "TP2@2027-03-09": {"flight": "TP2", "dep": "LIS", "arr": "AMS", "dep_local": "2027-03-09T11:00",
+                               "arr_local": "2027-03-09T15:00", "codes": ["QX1Z2Y"]}}
+    state = {"seen": seen, "actual": {"OLD@2027-01-01": {}},
+             "legs": [{"flight": "TP1", "dep_local": "2027-03-01T11:00", "arr_local": "2027-03-01T13:00",
+                       "was": "2027-03-01T08:00", "was_arr": "2027-03-01T10:00", "was_at": "2027-02-27"}]}
+
+    class Con:
+        asked = []
+
+        def actual(self, flight, day):
+            self.asked.append((flight, day))
+            return {"status": "Arrived", "dep": "2027-03-01T11:05", "arr": "2027-03-01T13:10", "arr_kind": "gate", "airline": "Made-up Air"}
+    cache = {"month": "2027-03", "count": 0}
+    now = dt(2027, 3, 1, 15, 0, tzinfo=ZoneInfo("Europe/Lisbon"))
+    tripmail.look_up_landings(state, Con(), cache, 100, ap, now)
+    assert Con.asked == [("TP1", date(2027, 3, 1))] and cache["count"] == 1  # TP2 not flown yet
+    assert list(state["actual"]) == ["TP1@2027-03-01"] and state["actual"]["TP1@2027-03-01"]["found"] == "2027-03-01"
+    tripmail.look_up_landings(state, Con(), cache, 100, ap, now)
+    assert len(Con.asked) == 1  # known: not asked again
+    todos = tripmail.claim_todos(state, ap, test_claims.CARRIERS, {})
+    t = todos["claim:TP1@2027-03-01"]  # moved 3 h two days before: a cancellation under EU 261
+    assert t["title"] == "claim EU 261 compensation for TP1: 400 € each" and "Made-up Air" in t["notes"], t
+
+
 if __name__ == "__main__":
     tests = [f for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f) and hasattr(f, "__code__")]
     for t in tests:

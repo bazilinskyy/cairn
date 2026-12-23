@@ -92,6 +92,12 @@ def tripmail_jobs(cfg, dry=False):
     return Jobs(REPO / cfg.get("data_dir", "data") / "jobs-tripmail.json", dry or not cfg.get("data_dir"))
 
 
+def load_carriers(cfg):
+    """Airline code -> its country (claims.py), from the airlines.dat load_reference keeps."""
+    import claims
+    return claims.load_carriers(REPO / "data" / "airlines.dat")
+
+
 def load_reference(cfg):
     """Airports, airlines and GeoNames towns (for station time zones), downloaded into data/ when missing."""
     data = REPO / "data"
@@ -736,9 +742,46 @@ def entry_todos(flights, airports, now, home=()):
             if c not in home_countries and datetime.fromisoformat(r["arr_local"]) > now}
 
 
-def run_extras(state, todos, blocks, banners, airports, now, home, work_tz="Europe/Amsterdam", forms=True):
+def look_up_landings(state, con, cache, limit, airports, now):
+    """Actual times of the flights that landed lately (claims.due_lookups), into state["actual"] by flight id; at most
+    `limit` AeroDataBox lookups a month, with enrich's (cache)."""
+    import claims
+    month = now.strftime("%Y-%m")
+    if cache.get("month") != month:
+        cache["month"], cache["count"] = month, 0
+    seen, actual = state.get("seen", {}), state.setdefault("actual", {})
+    for k in [k for k in actual if k not in seen]:  # gone from seen (a month after): forgotten too
+        del actual[k]
+    for k in claims.due_lookups(seen, actual, airports, now):
+        if cache["count"] >= limit:
+            break
+        cache["count"] += 1
+        r = seen[k]
+        actual[k] = claims.record(con.actual(r["flight"], date.fromisoformat(r["dep_local"][:10])), actual.get(k, {}), now)
+        log(f"{r['flight']} {r['dep_local'][:10]}: {actual[k]}")
+
+
+def claim_todos(state, airports, carriers, airlines):
+    """{"claim:..." : spec}: a to-do for each journey (or flight leaving Vietnam) that gives a right to compensation
+    (claims.py), scheduled the day its landing was known. The time first booked comes from the leg tripmail made."""
+    import claims
+    first = {(e["flight"], e.get("dep_local")): e for e in state.get("legs", []) if e.get("was")}
+    actual = state.get("actual", {})
+    flights = []
+    for k, r in state.get("seen", {}).items():
+        if k in actual:
+            e = first.get((r["flight"], r["dep_local"]), {})
+            flights.append({**r, "id": k, **{x: e[x] for x in ("was", "was_arr", "was_at") if e.get(x)}})
+    out = {}
+    for i, c in claims.claims(flights, actual, airports, carriers).items():
+        a = actual.get(c["flights"][-1]["id"], {})
+        out[i] = claims.todo({**c, "airline": a.get("airline", "")}, airports, airlines, date.fromisoformat(a["found"]))
+    return out
+
+
+def run_extras(state, todos, blocks, banners, airports, now, home, work_tz="Europe/Amsterdam", forms=True, claimed=None):
     """Keep a check-in to-do per journey of a booking (before its first flight) in state["seen"], an arrival-form
-    to-do per flight into a country that wants one (entry.py), a busy block per future flight or ground leg
+    to-do per flight into a country that wants one (entry.py), the compensation to-dos in claimed, a busy block per future flight or ground leg
     (state["ground"]) in working hours on a day without an all-day "Busy" event, and a banner per trip, in step. Items that are past are forgotten, never changed."""
     seen, ground = state.setdefault("seen", {}), state.setdefault("ground", {})
     oldest = (now.date() - timedelta(days=30)).isoformat()
@@ -751,6 +794,7 @@ def run_extras(state, todos, blocks, banners, airports, now, home, work_tz="Euro
     todos_wanted = {k: plan.todo(r, airports, now) for k, r in plan.first_of_bookings(known).items() if k in future}
     if forms:
         todos_wanted.update(entry_todos(known, airports, now, home))
+    todos_wanted.update(claimed or {})
     want = {"todos": todos_wanted,
             "blocks": {k: [t.isoformat() for t in b] for k, r in rides.items()
                        for b in [plan.block(r, airports)] if plan.in_work_hours(*b, work_tz) and not blocks.busy_all_day(*b)},
@@ -823,6 +867,17 @@ class CairnHTTP:
             log(f"lookup {flight} {day}: {e!r}")
             return None
         return Leg(flight, r.get("from", ""), r.get("to", ""), dep, arr) if r.get("from") and r.get("to") else None
+
+    def actual(self, flight, day):
+        """What AeroDataBox knows of a flight that has been: {status, dep, arr, arr_kind ("gate" or "runway"), airline}
+        (local times "YYYY-MM-DDTHH:MM", "" when unknown), or None."""
+        try:
+            r = self._call("POST", "/api/flights/lookup", {"flight_number": flight, "date": day.isoformat()})
+        except (urllib.error.URLError, ValueError) as e:
+            log(f"actual times of {flight} {day}: {e!r}")
+            return None
+        return {"status": r.get("status", ""), "dep": r.get("departure_actual", ""), "arr": r.get("arrival_actual", ""),
+                "arr_kind": r.get("arrival_actual_kind", ""), "airline": r.get("airline", "")}
 
     def _ground(self, leg):
         dep, arr = leg.instants(self.airports)
@@ -962,6 +1017,9 @@ class Logged:
     def lookup(self, *a):
         return self.store.lookup(*a)
 
+    def actual(self, *a):  # a question too
+        return self.store.actual(*a)
+
     def has_event_at(self, *a):
         return self.store.has_event_at(*a)
 
@@ -1081,10 +1139,21 @@ def run(args, cfg, sec):
             save_state(work)
     except Exception as e:
         log(f"booking codes not sent to Cairn: {e!r}")
+    claimed = {}
+    if cfg.get("trip_claims", True):
+        try:  # actual times of flights that landed lately, and what they give a right to
+            look_up_landings(work, con, cache, limit, airports, now().astimezone())
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            cache_file.write_text(json.dumps(cache, indent=1))
+            claimed = claim_todos(work, airports, load_carriers(cfg), airlines)
+            if not args.dry_run:
+                save_state(work)
+        except Exception as e:
+            log(f"compensation not checked: {e!r}")
     if extras:
         todos, blocks, banners = (Logged(x, name, args.dry_run) for x, name in zip(extras, ("things", "work calendar", "banner")))
         run_extras(work, todos, blocks, banners, airports, now(), cfg.get("home_airports", ["AMS", "EIN", "RTM"]),
-                   cfg.get("home_timezone", "Europe/Amsterdam"), cfg.get("trip_forms", True))
+                   cfg.get("home_timezone", "Europe/Amsterdam"), cfg.get("trip_forms", True), claimed)
         if not args.dry_run:
             save_state(work)
     docs = open_docs(cfg, args.dry_run)
