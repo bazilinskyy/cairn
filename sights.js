@@ -1,0 +1,159 @@
+'use strict';
+// What there is to see around where you sleep on a coming trip, for the Today page's suggested days (itinerary.js):
+// museums, viewpoints, temples and churches, castles, parks, markets, waterfalls near a stay, from OpenStreetMap
+// (Overpass), ranked by how widely known each is (the number of Wikipedia languages that have it, from Wikidata).
+// And where the stay itself is (its door), for a walk that starts there: the hotel's own spot when Cairn has it, else its
+// street address looked up on the map (Photon), kept only here, never moved into the stay on the map.
+//
+// All of it looked up in the background (prefetch), once per place, and kept in one file; the Today page reads only
+// what is kept, so it never waits for a service. Overpass is asked about a point rounded to about a kilometre, never
+// the hotel's own; the address goes to Photon, as the stays' towns and hotels do (ground.js).
+
+const fs = require('fs');
+
+const RADIUS_M = 3500;           // what is around: walking distance from the middle of where you stay
+const KEEP_MS = 120 * 864e5;     // a place's sights are looked up again after this long
+const RETRY_MS = 6 * 3600e3;     // a lookup that failed: again after this long
+const DOOR_KM = 10;              // an address found further than this from the stay's town is someone else's street
+const AHEAD_DAYS = 60;           // stays starting within this many days are looked up ahead
+const WIKIDATA = 'https://www.wikidata.org/w/api.php';
+const PHOTON = 'https://photon.komoot.io/api/';
+
+// how much each kind of place is worth a visit before Wikipedia says more, its word on the page, and whether it is
+// indoors (first on a rainy day)
+const KINDS = [
+  [t => t.tourism === 'museum', 'museum', 4, true],
+  [t => t.tourism === 'gallery', 'gallery', 3, true],
+  [t => t.tourism === 'aquarium', 'aquarium', 3, true],
+  [t => t.tourism === 'zoo', 'zoo', 3, false],
+  [t => t.tourism === 'theme_park', 'theme park', 2, false],
+  [t => t.tourism === 'viewpoint', 'viewpoint', 3, false],
+  [t => ['castle', 'palace', 'fort', 'manor'].includes(t.historic), t => t.historic, 4, false],
+  [t => ['ruins', 'archaeological_site'].includes(t.historic), t => (t.historic === 'ruins' ? 'ruins' : 'ancient site'), 3, false],
+  [t => ['monastery', 'city_gate', 'tower'].includes(t.historic), t => t.historic.replace('_', ' '), 3, false],
+  [t => t.amenity === 'place_of_worship', t => ({ buddhist: 'temple', hindu: 'temple', christian: 'church', muslim: 'mosque', jewish: 'synagogue', shinto: 'shrine', taoist: 'temple', sikh: 'gurdwara' })[t.religion] || 'place of worship', 2, true],
+  [t => t.amenity === 'marketplace', 'market', 3, true],
+  [t => ['waterfall', 'beach', 'peak', 'cave_entrance', 'hot_spring'].includes(t.natural), t => ({ cave_entrance: 'cave', hot_spring: 'hot spring' })[t.natural] || t.natural, 3, false],
+  [t => ['park', 'garden', 'nature_reserve'].includes(t.leisure), t => t.leisure.replace('_', ' '), 2, false],
+  [t => ['monument', 'memorial'].includes(t.historic), t => t.historic, 1, false],
+  [t => t.tourism === 'attraction', 'sight', 2, false]
+];
+const kindOf = tags => {
+  const k = KINDS.find(([is]) => is(tags));
+  return k ? { kind: typeof k[1] === 'function' ? k[1](tags) : k[1], base: k[2], indoor: k[3] } : null;
+};
+
+// the Overpass question: named places of those kinds around a point; the ones that are everywhere (memorials, parks,
+// churches) only when Wikidata knows them
+function question([lat, lon], r = RADIUS_M) {
+  const around = `(around:${r},${lat},${lon})`;
+  return `[out:json][timeout:90];(` +
+    `nwr["tourism"~"^(attraction|museum|viewpoint|gallery|zoo|aquarium|theme_park)$"]["name"]${around};` +
+    `nwr["historic"~"^(castle|palace|fort|manor|ruins|archaeological_site|monastery|city_gate|tower)$"]["name"]${around};` +
+    `nwr["historic"~"^(monument|memorial)$"]["name"]["wikidata"]${around};` +
+    `nwr["amenity"="place_of_worship"]["name"]["wikidata"]${around};` +
+    `nwr["amenity"="marketplace"]["name"]${around};` +
+    `nwr["leisure"~"^(park|garden|nature_reserve)$"]["name"]["wikidata"]${around};` +
+    `nwr["natural"~"^(waterfall|beach|peak|cave_entrance|hot_spring)$"]["name"]["wikidata"]${around};` +
+    `);out center tags qt 400;`;
+}
+
+const norm = s => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9\p{L}]+/gu, ' ').trim();
+const round = x => +(+x).toFixed(5);
+
+// Overpass' elements as places to see: one per name (a temple drawn as a building and as its grounds), the English
+// name when it has one. links: Wikidata id -> { n: the languages Wikipedia has it in, d: its English description }
+function sightsOf(elements, links = {}) {
+  const out = [], seen = new Map();
+  for (const e of elements || []) {
+    const t = e.tags || {}, at = e.type === 'node' ? [e.lat, e.lon] : e.center ? [e.center.lat, e.center.lon] : null;
+    const k = kindOf(t), name = t['name:en'] || t.name;
+    if (!at || !k || !name) continue;
+    const q = /^Q\d+$/.test(t.wikidata || '') ? t.wikidata : '', w = links[q] || {};
+    if (!q && k.base < 2) continue;
+    const s = { name, kind: k.kind, at: at.map(round), score: k.base + (q ? 2 : 0) + 3 * Math.log2(1 + (w.n || 0)), indoor: k.indoor, ...(w.d ? { about: w.d } : {}) };
+    const key = q || norm(name), had = seen.get(key);
+    if (had) { if (s.score > had.score) Object.assign(had, s); continue; }
+    seen.set(key, s);
+    out.push(s);
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, 60).map(s => ({ ...s, score: Math.round(s.score * 10) / 10 }));
+}
+
+const centreOf = at => [+(+at[0]).toFixed(2), +(+at[1]).toFixed(2)];  // about a kilometre: the question never says where the bed is
+const keyOf = at => centreOf(at).join(',');
+
+// file: where it is all kept; getJSON(url): a JSON answer, paced per service (ground.js); overpass(q): Overpass' answer
+function create({ file, getJSON, overpass, km, log = console.log, now = () => Date.now() }) {
+  let kept = { places: {}, doors: {} };
+  try { kept = { places: {}, doors: {}, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (_) {}
+  const save = () => { const tmp = `${file}.tmp`; fs.writeFileSync(tmp, JSON.stringify(kept)); fs.renameSync(tmp, file); };
+
+  // what is kept around a stay: the sights (null while not looked up), and where to start from
+  const near = at => (at && kept.places[keyOf(at)]?.list) || null;
+  const doorKey = s => `${norm(s.address)}|${keyOf([s.lat, s.lon])}`;
+  function door(stay) {
+    if (stay.lat == null) return null;
+    if (stay.spot === 'hotel') return { at: [round(stay.lat), round(stay.lon)], hotel: true };
+    const d = stay.address && kept.doors[doorKey(stay)];
+    return d?.at ? { at: d.at, hotel: true } : null;
+  }
+
+  async function lookUpPlace(at) {
+    const elements = (await overpass(question(centreOf(at)))).elements || [];
+    const ids = [...new Set(elements.map(e => e.tags?.wikidata).filter(q => /^Q\d+$/.test(q || '')))];
+    const links = {};
+    for (let i = 0; i < ids.length; i += 50) {
+      const p = new URLSearchParams({ action: 'wbgetentities', ids: ids.slice(i, i + 50).join('|'), props: 'sitelinks|descriptions', languages: 'en', format: 'json' });
+      const d = await getJSON(`${WIKIDATA}?${p}`);
+      for (const [q, x] of Object.entries(d.entities || {})) {
+        links[q] = { n: Object.keys(x.sitelinks || {}).filter(s => /wiki$/.test(s) && !/^(commons|species|meta)wiki$/.test(s)).length, d: x.descriptions?.en?.value || '' };
+      }
+    }
+    return sightsOf(elements, links);
+  }
+  async function lookUpDoor(stay) {
+    const near = [stay.lat, stay.lon];
+    const p = new URLSearchParams({ q: stay.address, limit: '5', lat: near[0], lon: near[1], zoom: '14', location_bias_scale: '0.3' });
+    const d = await getJSON(`${PHOTON}?${p}`);
+    const hit = (d.features || []).map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]]).find(at => km(at, near) <= DOOR_KM);
+    return hit ? hit.map(round) : null;
+  }
+
+  // every stay starting within AHEAD_DAYS that is not over: its sights and its door, the ones not kept yet; one at a
+  // time, a failed one again after RETRY_MS; while Overpass is down, the pass stops and the next one goes on
+  let running = null;
+  function prefetch(stays, today = new Date(now()).toISOString().slice(0, 10)) {
+    if (running) return running;
+    const until = new Date(Date.parse(today) + AHEAD_DAYS * 864e5).toISOString().slice(0, 10);
+    const coming = (stays || []).filter(s => s.lat != null && s.what !== 'car' && (s.end || s.start) >= today && s.start <= until);
+    running = (async () => {
+      let places = 0, doors = 0;
+      for (const s of coming) {
+        const k = keyOf([s.lat, s.lon]), had = kept.places[k];
+        if (!(had && (had.list ? now() - had.at < KEEP_MS : now() - had.at < RETRY_MS))) {
+          try { kept.places[k] = { at: now(), list: await lookUpPlace([s.lat, s.lon]) }; places++; }
+          catch (e) {
+            if (/down until|resting/.test(e.message)) { log(`[sights] paused: ${e.message}`); break; }  // a service away: the next pass goes on
+            kept.places[k] = { at: now(), failed: e.message }; log(`[sights] ${s.place || k}: ${e.message}`);
+          }
+          save();
+        }
+        if (s.spot !== 'hotel' && s.address) {
+          const dk = doorKey(s), d = kept.doors[dk];
+          if (!(d && (d.found || now() - d.when < RETRY_MS))) {
+            try { const at = await lookUpDoor(s); kept.doors[dk] = { at, found: true, when: now() }; doors++; }
+            catch (e) { kept.doors[dk] = { at: null, when: now() }; log(`[sights] address of a stay in ${s.place || '?'}: ${e.message}`); }
+            save();
+          }
+        }
+      }
+      if (places || doors) log(`[sights] looked up ${places} place${places !== 1 ? 's' : ''} and ${doors} address${doors !== 1 ? 'es' : ''} of coming stays`);
+    })().finally(() => { running = null; });
+    return running;
+  }
+
+  return { near, door, prefetch };
+}
+
+module.exports = { create, sightsOf, kindOf, question, centreOf };

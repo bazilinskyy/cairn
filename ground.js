@@ -1355,4 +1355,4 @@ async function bikeRoute(points) {
   return route ? { path: route.geometry.coordinates.map(([lon, lat]) => [lat, lon]), km: route.distance / 1000 } : null;
 }
 
-module.exports = { ROUTE_VERSION, offTrack, bestPorts, waterRoute, toPorts, ferryLines, setRailCache, shortestRail, railGap, railOverpass, viaPoints, trackPoints, driveHours, bikeRoute, setCoast, km, decode, encode, simplify, plausible, gappy, planTime, startNear, forget, forgetStay, enrich, pick, similar, geocode, placeStay, sameHotel, hotelAt, bedOn, place };
+module.exports = { getJSON, overpass, ROUTE_VERSION, offTrack, bestPorts, waterRoute, toPorts, ferryLines, setRailCache, shortestRail, railGap, railOverpass, viaPoints, trackPoints, driveHours, bikeRoute, setCoast, km, decode, encode, simplify, plausible, gappy, planTime, startNear, forget, forgetStay, enrich, pick, similar, geocode, placeStay, sameHotel, hotelAt, bedOn, place };

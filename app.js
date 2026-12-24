@@ -2008,9 +2008,15 @@ const prep = require('./prep').create({
 });
 app.get('/api/coming', async (_req, res) => res.json(await prep.coming()));
 // the trip you are on (or the next) for your phone (public/today.html), which keeps it for when there is no connection
+// with a suggested day for each day: what to see near that night's bed (sights.js, looked up ahead in the background)
+const sights = require('./sights').create({ file: path.join(DATA_DIR, 'sights.json'), getJSON: ground.getJSON, overpass: ground.overpass, km: ground.km,
+  log: m => console.log(m) });
+const lookAround = coming => (!config.ground_lookups ? Promise.resolve() : sights.prefetch(coming.flatMap(t => t.stays)).catch(e => console.warn('[sights]', e.message)));  // off with the other lookups
 app.get('/api/today', async (_req, res) => {
   const coming = await prep.coming();
-  res.set('Cache-Control', 'no-store').json(require('./todaypage').bundle(coming, { flights, groundTrips: trips, airports }));
+  res.set('Cache-Control', 'no-store').json(require('./todaypage').bundle(coming, { flights, groundTrips: trips, airports,
+    sights, saved: readImport(path.join(DATA_DIR, 'saved_places.json'), []), km: ground.km }));
+  lookAround(coming);  // a stay booked since: its sights for the next time
 });
 app.get('/today', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'today.html')));
 
@@ -2832,6 +2838,10 @@ init().then(() => {
     setInterval(() => jobs.alert(dismissedSet()).catch(e => console.warn('[jobs]', e.message)), 10 * 60e3).unref();  // a job failing for a day
     setInterval(() => onThisDay.morning().catch(e => console.warn('[onthisday]', e.message)), 10 * 60e3).unref();  // after 08:00, when turned on
     setTimeout(() => music.sync(), 120e3);
+    // what there is to see around the coming stays, for the Today page's suggested days
+    const sightsAhead = () => prep.coming({ withForecast: false }).then(lookAround).catch(e => console.warn('[sights]', e.message));
+    setTimeout(sightsAhead, 150e3);
+    setInterval(sightsAhead, 3600e3).unref();  // hourly: a pass that stopped while Overpass was down goes on
     setInterval(() => music.sync(), 6 * 3600e3).unref();
     setInterval(() => weather.fill(), 6 * 3600e3).unref();  // new rides, once the weather history has them
     if (strava.connected()) strava.sync();

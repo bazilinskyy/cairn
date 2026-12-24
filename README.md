@@ -261,6 +261,7 @@ No account is needed for any of these; each is asked at most about once a second
 | `photos.js` | every photo's place and time (`data/photo_points.json`), its thumbnail and the whole photo |
 | `prep.js` | the coming trips: what is booked and missing, and the morning alert |
 | `todaypage.js`, `public/today.html`, `public/today.js`, `public/today-sw.js` | the Today page for your phone, and what keeps it there for when there is no connection |
+| `sights.js`, `itinerary.js` | the Today page's suggested days: what there is to see around a stay (OpenStreetMap, Wikidata), and a walk round it from your door |
 | `public/phonebar.js`, `public/phone.js`, `public/phone.css` | Cairn as an app on a phone: the bar at the bottom, photos over the page, files to the share sheet |
 | `spending.js` | what the stays cost, in euros |
 | `review.js`, `public/review.js` | a year in review |
@@ -799,6 +800,8 @@ Each missing thing has **Add to Things** (a `things:` link that makes the to-do 
 It opens **without a connection**: the page and the trip (and the trip after it) are kept in that browser, which works out the day by the phone's own clock, and says from when its copy is. That needs `https` (see [From anywhere](#from-anywhere-a-password-and-a-tunnel)) or `localhost`; over plain `http` the page works only online. As an app: see [Cairn as an app on your phone](#cairn-as-an-app-on-your-phone). The copy holds your booking codes and addresses and opens without Cairn's password: **Remove the copy on this device** deletes it.
 
 The booking codes come from tripmail (or a boarding pass in your Wallet, which goes first), the addresses from the booking emails that give one. A stop Cairn could not find gets a map search by its name.
+
+**A suggested day.** Each day also suggests what to see near where you sleep, as a walk that starts at your door and comes back to it: a whole day when nothing is booked (four stops), the afternoon after an early arrival, the morning before a late departure (two or three). The stops are the best-known places within a few kilometres (museums, temples and churches, castles, markets, viewpoints, parks, waterfalls; ranked by how many Wikipedia languages have them), your own [saved places](#wish-list) first, indoor places first on a rainy day, and each day of a longer stay the next ones; places of a kind side by side count once. Each stop opens on the map, and **🚶 Walk it in Google Maps** gives the walk turn by turn. The door is the hotel's spot on the map when Cairn knows it, else its street address looked up on the map (Photon; kept for this only, the stay stays where it is), else the middle of the town. What there is to see comes from OpenStreetMap (Overpass, asked about a point rounded to about a kilometre) and Wikidata, looked up in the background for the stays of the coming two months and kept in `data/sights.json` (again after four months), so the page never waits for it and the suggestions are in the copy on your phone. `"ground_lookups": false` turns these lookups off with the others.
 
 ### Cairn as an app on your phone
 

@@ -4,18 +4,20 @@
 // phone decides: this computer may be time zones away. All times are local, where they happen.
 
 const { landsAt } = require('./prep');
+const itinerary = require('./itinerary');
 
 const TRIPS = 2;
 const minute = s => (/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(s || '') ? s.slice(0, 16).replace('T', ' ') : (s || '').slice(0, 10));  // a day alone when the time is not known
 
-// coming: prep.js coming(); flights, groundTrips, airports: Cairn's lists
-function bundle(coming, { flights, groundTrips, airports, now = new Date() }) {
+// coming: prep.js coming(); flights, groundTrips, airports: Cairn's lists; sights: sights.js (what is around a stay and
+// where its door is), saved: your saved places, km: for the suggested days (none without sights)
+function bundle(coming, { flights, groundTrips, airports, sights = null, saved = [], km = null, now = new Date() }) {
   const byId = list => new Map(list.map(x => [x.id, x])), fl = byId(flights), gr = byId(groundTrips);
   const port = code => ({ code, name: airports[code]?.name || '', city: airports[code]?.city || code });
   const spot = (lat, lon) => (lat != null && lon != null ? [+(+lat).toFixed(5), +(+lon).toFixed(5)] : null);
   return {
     made: now.toISOString(),
-    trips: coming.slice(0, TRIPS).map(t => ({
+    trips: coming.slice(0, TRIPS).map(t => withPlans(t, {
       id: t.id, name: t.name, start: t.start, end: t.end, countries: t.countries.map(c => c.cc),
       rides: [
         ...t.flights.map(f => {
@@ -39,6 +41,12 @@ function bundle(coming, { flights, groundTrips, airports, now = new Date() }) {
       weather: t.weather.map(w => ({ day: w.day, place: w.place, tmin: w.tmin, tmax: w.tmax, rain: w.rain, code: w.code }))
     }))
   };
+  // each day's suggestion: what to see near that night's bed, as a walk from it (itinerary.js)
+  function withPlans(t, out) {
+    if (!sights || !km) return out;
+    out.plans = itinerary.plan({ start: out.start, end: out.end, rides: out.rides, stays: t.stays, weather: t.weather }, { near: sights.near, door: sights.door, km, saved });
+    return out;
+  }
 }
 
 // a stay's code as its site gave it; not the ones Cairn or tripmail made up for a stay without one (cs-…, manual-…, a

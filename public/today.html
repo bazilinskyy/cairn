@@ -55,6 +55,11 @@
     .btn:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .warnbox { background: var(--warnbg); color: var(--warn); border-color: transparent; }
     ul { list-style: none; }
+    ol.stops { margin: 8px 0 0; padding-left: 26px; }
+    ol.stops li { margin: 6px 0; padding-left: 2px; }
+    ol.stops li::marker { color: var(--accent); font-weight: 700; }
+    ol.stops a { color: var(--text); font-weight: 650; text-decoration: none; }
+    ol.stops .dim { display: block; font-size: 14px; }
     li + li { margin-top: 6px; }
     details { background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 8px; }
     summary { padding: 12px 14px; min-height: 44px; cursor: pointer; }

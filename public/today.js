@@ -25,6 +25,7 @@ function dayOf(trip, day, today = day) {
     cars: trip.cars.filter(c => c.start === day), returns: trip.cars.filter(c => c.end === day && c.start < day),
     noBed: !beds.length && !onBoard && trip.missing.some(m => m.kind === 'stay' && m.from <= day && day <= m.to),
     weather: trip.weather.find(w => w.day === day) || null,
+    plan: (trip.plans || {})[day] || null,  // what to see, as a walk from your bed (itinerary.js)
     // today also those from before still open, as in Things' Today
     todos: trip.todos.filter(t => (day === today ? (t.start && t.start <= day) || (t.deadline && t.deadline <= day) : t.start === day || t.deadline === day))
   };
@@ -73,15 +74,29 @@ if (typeof document !== 'undefined') {
       (b.address ? `<div>${esc(b.address)}</div>` : '') +
       row(mapLink(bedQuery(b)), b.address && `<button class="btn" type="button" data-copy="${esc(b.address)}">Copy address</button>`, copy(esc(b.provider || 'Booking'), b.code)) + '</div>';
   }
+  // the suggested day: a few things to see near the bed, in the order of a walk from it, and that walk on Google Maps
+  function planCard(p) {
+    const title = p.part === 'day' ? `A day in ${p.place}` : p.part === 'morning' ? `Before you leave ${p.place}` : `After you arrive in ${p.place}`;
+    const from = p.from.hotel ? 'from your stay' : `from the middle of ${p.from.name}`;  // the hotel's name is in the card above
+    const about = s => (s.about || s.kind || '').replace(/^saved$/, 'saved place');
+    return `<div class="card plan"><div>🗺️ <b>${esc(title)}</b></div>` +
+      `<div class="dim">Suggested walk ${esc(from)}, about ${p.walk} km${p.rain ? ' · rain likely: indoors first' : ''}</div>` +
+      `<ol class="stops">${p.stops.map(s => `<li><a href="${esc(s.url || mapUrl(`${s.name}, ${p.place}`))}" target="_blank" rel="noopener">${esc(s.name)}</a>${s.saved ? ' ⭐' : ''}` +
+        `<span class="dim">${esc([about(s).slice(0, 70), `${s.km} km`].filter(Boolean).join(' · '))}</span></li>`).join('')}</ol>` +
+      `<div class="dim">Back ${p.from.hotel ? 'to your stay' : 'to the start'}: ${p.back} km</div>` +
+      row(`<a class="btn" href="${esc(p.route)}" target="_blank" rel="noopener">🚶 Walk it in Google Maps</a>`) + '</div>';
+  }
   function dayHtml(d, now) {
     const line = x => `<div class="card">${x}</div>`;
     const cards = [
       ...d.landings.map(r => line(`${ICON[r.mode] || '🚌'} Arrive ${esc(time(r.arrival))} in <b>${esc(r.to.city || r.to.name)}</b>`)),
       ...d.out.map(b => line(`Check out of <b>${esc(b.name || b.type || 'your stay')}</b>`)),
       ...d.returns.map(c => line(`🚗 Return the car: <b>${esc(c.name)}</b>, ${esc(c.place)}${row(copy(esc(c.provider || 'Booking'), c.code))}`)),
+      d.plan?.part === 'morning' ? planCard(d.plan) : '',  // before the ride away
       ...d.rides.map(r => rideCard(r, now)),
       ...d.cars.map(c => line(`🚗 Pick up the car: <b>${esc(c.name)}</b>, ${esc(c.place)}${row(copy(esc(c.provider || 'Booking'), c.code))}`)),
       ...d.beds.map(b => bedCard(b, d.day)),
+      d.plan && d.plan.part !== 'morning' ? planCard(d.plan) : '',
       d.onBoard ? line(`🌙 Tonight on the way to <b>${esc(d.onBoard.to.city || d.onBoard.to.name)}</b>`) : '',
       d.noBed ? '<div class="card warnbox">⚠️ No bed booked for this night</div>' : '',
       d.todos.length ? line(`<ul>${d.todos.map(t => `<li>☐ ${esc(t.title)}</li>`).join('')}</ul>`) : ''
