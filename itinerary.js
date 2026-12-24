@@ -113,4 +113,7 @@ function routeUrl(p) {
   return `https://www.google.com/maps/dir/?${q}`;
 }
 
-module.exports = { plan, routeUrl, rainy };
+// the points of a day's walk: from the door, round the stops, back to it
+const walkPoints = p => [p.from.at, ...p.stops.map(s => s.at), p.from.at];
+
+module.exports = { plan, routeUrl, rainy, walkPoints };

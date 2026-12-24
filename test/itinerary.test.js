@@ -105,3 +105,28 @@ test('Today: the bundle carries the suggested days when the sights are known, an
   assert.strictEqual(dayOf(trip, '2027-05-05').plan, null);
   assert.match(routeUrl(trip.plans['2027-05-02']), /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1/);
 });
+
+test('the walk along the streets, once looked up: its line for the map, and each step\'s real length', () => {
+  const coming = [{ id: 't', name: 'Trip', start: '2027-05-02', end: '2027-05-02', countries: [], flights: [], ground: [], stays, cars: [], missing: [], todos: [], weather: [] }];
+  const base = { flights: [], groundTrips: [], airports: {}, km };
+  const before = bundle(coming, { ...base, sights: helpers() }).trips[0].plans['2027-05-02'];
+  assert.strictEqual(before.path, undefined);
+  const legs = [...before.stops.map((_, i) => 0.5 + i), 0.7];
+  const walk = { line: [[10, 20], [10.01, 20], [10, 20]], km: 9.9, legs };
+  const after = bundle(coming, { ...base, sights: { ...helpers(), walk: pts => (pts.length === before.stops.length + 2 ? walk : null) } }).trips[0].plans['2027-05-02'];
+  assert.deepStrictEqual([after.path, after.walk, after.stops.map(s => s.km), after.back], [walk.line, 9.9, legs.slice(0, -1), 0.7]);
+});
+
+test('the map of a walk: the tiles around it, its line, the door and a number for each stop', () => {
+  const { routeSvg } = require('../public/today');
+  const p = { from: { at: at(0), hotel: true }, stops: [{ at: at(1) }, { at: at(1, 1) }, { at: at(0, 1) }] };
+  const guess = routeSvg(p);
+  assert.match(guess, /class="walk guess"/);  // the streets not looked up yet: a dashed straight line
+  assert.deepStrictEqual([...guess.matchAll(/class="n" x="[^"]*" y="[^"]*">(\d)</g)].map(m => m[1]), ['1', '2', '3']);
+  const tiles = [...guess.matchAll(/tile\.openstreetmap\.org\/(\d+)\/\d+\/\d+\.png/g)];
+  assert.ok(tiles.length >= 1 && tiles.length <= 12, tiles.length);
+  assert.ok(tiles.every(m => +m[1] >= 12 && +m[1] <= 17), tiles.map(m => m[1]).join());  // a walk of a few km: a town's streets
+  // every point inside the frame
+  for (const m of guess.matchAll(/c[xy]="(-?[\d.]+)"/g)) assert.ok(+m[1] >= 0 && +m[1] <= 400, m[0]);
+  assert.match(routeSvg({ ...p, path: [at(0), at(1), at(1, 1), at(0, 1), at(0)] }), /class="walk"/);
+});

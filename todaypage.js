@@ -45,6 +45,12 @@ function bundle(coming, { flights, groundTrips, airports, sights = null, saved =
   function withPlans(t, out) {
     if (!sights || !km) return out;
     out.plans = itinerary.plan({ start: out.start, end: out.end, rides: out.rides, stays: t.stays, weather: t.weather }, { near: sights.near, door: sights.door, km, saved });
+    for (const p of Object.values(out.plans)) {  // the streets of the walk, once looked up: for its map, and how far it really is
+      const w = sights.walk && sights.walk(itinerary.walkPoints(p));
+      if (!w) continue;
+      p.path = w.line, p.walk = w.km;
+      if (w.legs?.length === p.stops.length + 1) { p.stops.forEach((s, i) => { s.km = w.legs[i]; }); p.back = w.legs[p.stops.length]; }
+    }
     return out;
   }
 }

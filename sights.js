@@ -2,6 +2,7 @@
 // What there is to see around where you sleep on a coming trip, for the Today page's suggested days (itinerary.js):
 // museums, viewpoints, temples and churches, castles, parks, markets, waterfalls near a stay, from OpenStreetMap
 // (Overpass), ranked by how widely known each is (the number of Wikipedia languages that have it, from Wikidata).
+// The streets of each suggested walk (FOSSGIS's walking router), for its little map on the page: prefetchWalks.
 // And where the stay itself is (its door), for a walk that starts there: the hotel's own spot when Cairn has it, else its
 // street address looked up on the map (Photon), kept only here, never moved into the stay on the map.
 //
@@ -18,6 +19,7 @@ const DOOR_KM = 10;              // an address found further than this from the 
 const AHEAD_DAYS = 60;           // stays starting within this many days are looked up ahead
 const WIKIDATA = 'https://www.wikidata.org/w/api.php';
 const PHOTON = 'https://photon.komoot.io/api/';
+const FOOT = 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/';  // FOSSGIS's OSRM for walking
 
 // how much each kind of place is worth a visit before Wikipedia says more, its word on the page, and whether it is
 // indoors (first on a rainy day)
@@ -83,10 +85,13 @@ function sightsOf(elements, links = {}) {
 const centreOf = at => [+(+at[0]).toFixed(2), +(+at[1]).toFixed(2)];  // about a kilometre: the question never says where the bed is
 const keyOf = at => centreOf(at).join(',');
 
-// file: where it is all kept; getJSON(url): a JSON answer, paced per service (ground.js); overpass(q): Overpass' answer
-function create({ file, getJSON, overpass, km, log = console.log, now = () => Date.now() }) {
-  let kept = { places: {}, doors: {} };
-  try { kept = { places: {}, doors: {}, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (_) {}
+const walkKey = pts => pts.map(p => p.map(x => (+x).toFixed(4)).join(',')).join(';');
+
+// file: where it is all kept; getJSON(url): a JSON answer, paced per service (ground.js); overpass(q): Overpass' answer;
+// simplify(points): fewer points on the same line
+function create({ file, getJSON, overpass, km, simplify = p => p, log = console.log, now = () => Date.now() }) {
+  let kept = { places: {}, doors: {}, walks: {} };
+  try { kept = { places: {}, doors: {}, walks: {}, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (_) {}
   const save = () => { const tmp = `${file}.tmp`; fs.writeFileSync(tmp, JSON.stringify(kept)); fs.renameSync(tmp, file); };
 
   // what is kept around a stay: the sights (null while not looked up), and where to start from
@@ -153,7 +158,37 @@ function create({ file, getJSON, overpass, km, log = console.log, now = () => Da
     return running;
   }
 
-  return { near, door, prefetch };
+  // a walk through these points (door, stops, door) along the streets: { line: [[lat, lon], ...], km, legs: km of each
+  // step }, or null
+  const walk = pts => kept.walks[walkKey(pts)]?.line ? kept.walks[walkKey(pts)] : null;
+  let walking = null;
+  function prefetchWalks(list) {
+    if (walking) return walking;
+    walking = (async () => {
+      let n = 0;
+      for (const pts of list) {
+        const k = walkKey(pts), had = kept.walks[k];
+        if (had && (had.line || now() - had.at < RETRY_MS)) continue;
+        try {
+          const d = await getJSON(`${FOOT}${pts.map(p => `${(+p[1]).toFixed(5)},${(+p[0]).toFixed(5)}`).join(';')}?overview=full&geometries=geojson`);
+          const r = d.routes?.[0];
+          kept.walks[k] = r ? { at: now(), line: simplify(r.geometry.coordinates.map(([lon, lat]) => [lat, lon]), 0.00004).map(p => p.map(round)), km: Math.round(r.distance / 100) / 10,
+              legs: (r.legs || []).map(l => Math.round(l.distance / 100) / 10) }
+            : { at: now(), failed: d.code || 'no route' };
+          n++;
+        } catch (e) {
+          kept.walks[k] = { at: now(), failed: e.message };
+          log(`[sights] walking route: ${e.message}`);
+          if (/resting/.test(e.message)) break;
+        }
+        save();
+      }
+      if (n) log(`[sights] looked up ${n} walk${n !== 1 ? 's' : ''}`);
+    })().finally(() => { walking = null; });
+    return walking;
+  }
+
+  return { near, door, prefetch, walk, prefetchWalks };
 }
 
-module.exports = { create, sightsOf, kindOf, question, centreOf };
+module.exports = { create, sightsOf, kindOf, question, centreOf, walkKey };

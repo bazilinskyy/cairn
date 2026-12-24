@@ -39,7 +39,39 @@ function bedQuery(b) {
   return b.at ? b.at.join(',') : '';
 }
 
-if (typeof module !== 'undefined') module.exports = { tripOn, dayOf, bedQuery, mapUrl, dayAdd, localDay };
+// A small map of a suggested walk, all in one SVG (no map library): OpenStreetMap's tiles at the zoom where the walk
+// fits, the walk along the streets (a dashed straight line while they are not looked up), the door and the numbered
+// stops. Without a connection the tiles stay away and the rest is still drawn. W x H: its own units, scaled to the card.
+const OSM_TILE = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+function routeSvg(p, W = 400, H = 240) {
+  const PAD = 24, T = 256, R = Math.PI / 180;
+  const stops = p.stops.map(s => s.at), line = p.path || [p.from.at, ...stops, p.from.at];
+  const all = [...line, p.from.at, ...stops];
+  const wx = (a, z) => ((a[1] + 180) / 360) * T * 2 ** z;
+  const wy = (a, z) => { const s = Math.sin(a[0] * R); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * T * 2 ** z; };
+  const span = (f, z) => { const v = all.map(a => f(a, z)); return [Math.min(...v), Math.max(...v)]; };
+  // the zoom where the walk just fits (between the map's own steps: their tiles drawn a little larger or smaller)
+  const [a0, a1] = span(wx, 0), [b0, b1] = span(wy, 0);
+  const z = Math.max(3, Math.min(17, Math.log2(Math.min((W - 2 * PAD) / Math.max(a1 - a0, 1e-9), (H - 2 * PAD) / Math.max(b1 - b0, 1e-9)))));
+  const zt = Math.round(z), ts = T * 2 ** (z - zt), n = 2 ** zt;  // the tiles' zoom, and how big one is drawn
+  const [x0, x1] = span(wx, z), [y0, y1] = span(wy, z), ox = (x0 + x1) / 2 - W / 2, oy = (y0 + y1) / 2 - H / 2;
+  const X = a => (wx(a, z) - ox).toFixed(1), Y = a => (wy(a, z) - oy).toFixed(1);
+  let tiles = '';
+  for (let tx = Math.floor(ox / ts); tx * ts < ox + W; tx++) {
+    for (let ty = Math.max(0, Math.floor(oy / ts)); ty * ts < oy + H && ty < n; ty++) {
+      tiles += `<image href="${OSM_TILE(zt, ((tx % n) + n) % n, ty)}" x="${(tx * ts - ox).toFixed(1)}" y="${(ty * ts - oy).toFixed(1)}" width="${(ts + 0.5).toFixed(1)}" height="${(ts + 0.5).toFixed(1)}"/>`;
+    }
+  }
+  const pts = line.map(a => `${X(a)},${Y(a)}`).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Map of the walk">` +
+    `<g class="tiles">${tiles}</g>` +
+    `<polyline class="case" points="${pts}"/><polyline class="walk${p.path ? '' : ' guess'}" points="${pts}"/>` +
+    `<circle class="door" cx="${X(p.from.at)}" cy="${Y(p.from.at)}" r="10"/><text class="n door" x="${X(p.from.at)}" y="${Y(p.from.at)}">${p.from.hotel ? '⌂' : '•'}</text>` +
+    stops.map((a, i) => `<circle class="stop" cx="${X(a)}" cy="${Y(a)}" r="10"/><text class="n" x="${X(a)}" y="${Y(a)}">${i + 1}</text>`).join('') +
+    `<text class="credit" x="${W - 4}" y="${H - 4}">© OpenStreetMap</text></svg>`;
+}
+
+if (typeof module !== 'undefined') module.exports = { tripOn, dayOf, bedQuery, mapUrl, dayAdd, localDay, routeSvg };
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
@@ -80,7 +112,8 @@ if (typeof document !== 'undefined') {
     const from = p.from.hotel ? 'from your stay' : `from the middle of ${p.from.name}`;  // the hotel's name is in the card above
     const about = s => (s.about || s.kind || '').replace(/^saved$/, 'saved place');
     return `<div class="card plan"><div>🗺️ <b>${esc(title)}</b></div>` +
-      `<div class="dim">Suggested walk ${esc(from)}, about ${p.walk} km${p.rain ? ' · rain likely: indoors first' : ''}</div>` +
+      `<div class="dim">Suggested walk ${esc(from)}, ${p.path ? '' : 'about '}${p.walk} km${p.rain ? ' · rain likely: indoors first' : ''}</div>` +
+      `<a class="routemap" href="${esc(p.route)}" target="_blank" rel="noopener" aria-label="The walk in Google Maps">${routeSvg(p)}</a>` +
       `<ol class="stops">${p.stops.map(s => `<li><a href="${esc(s.url || mapUrl(`${s.name}, ${p.place}`))}" target="_blank" rel="noopener">${esc(s.name)}</a>${s.saved ? ' ⭐' : ''}` +
         `<span class="dim">${esc([about(s).slice(0, 70), `${s.km} km`].filter(Boolean).join(' · '))}</span></li>`).join('')}</ol>` +
       `<div class="dim">Back ${p.from.hotel ? 'to your stay' : 'to the start'}: ${p.back} km</div>` +

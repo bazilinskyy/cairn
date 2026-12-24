@@ -2010,12 +2010,18 @@ app.get('/api/coming', async (_req, res) => res.json(await prep.coming()));
 // the trip you are on (or the next) for your phone (public/today.html), which keeps it for when there is no connection
 // with a suggested day for each day: what to see near that night's bed (sights.js, looked up ahead in the background)
 const sights = require('./sights').create({ file: path.join(DATA_DIR, 'sights.json'), getJSON: ground.getJSON, overpass: ground.overpass, km: ground.km,
-  log: m => console.log(m) });
-const lookAround = coming => (!config.ground_lookups ? Promise.resolve() : sights.prefetch(coming.flatMap(t => t.stays)).catch(e => console.warn('[sights]', e.message)));  // off with the other lookups
+  simplify: ground.simplify, log: m => console.log(m) });
+const todayBundle = coming => require('./todaypage').bundle(coming, { flights, groundTrips: trips, airports,
+  sights, saved: readImport(path.join(DATA_DIR, 'saved_places.json'), []), km: ground.km });
+// the streets of each day's walk, then the sights around the coming stays (Overpass is slow), then the walks they make
+// (off with the other lookups)
+const walksOf = coming => todayBundle(coming).trips.flatMap(t => Object.values(t.plans || {}).map(require('./itinerary').walkPoints));
+const lookAround = coming => (!config.ground_lookups ? Promise.resolve() : sights.prefetchWalks(walksOf(coming))
+  .then(() => sights.prefetch(coming.flatMap(t => t.stays))).then(() => sights.prefetchWalks(walksOf(coming)))
+  .catch(e => console.warn('[sights]', e.message)));
 app.get('/api/today', async (_req, res) => {
   const coming = await prep.coming();
-  res.set('Cache-Control', 'no-store').json(require('./todaypage').bundle(coming, { flights, groundTrips: trips, airports,
-    sights, saved: readImport(path.join(DATA_DIR, 'saved_places.json'), []), km: ground.km }));
+  res.set('Cache-Control', 'no-store').json(todayBundle(coming));
   lookAround(coming);  // a stay booked since: its sights for the next time
 });
 app.get('/today', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'today.html')));
