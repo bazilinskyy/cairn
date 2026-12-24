@@ -506,7 +506,7 @@ NEAR = 25  # km: a ride's end this close to a town of your row is in it
 def planned(row, cols, leg, where=None):
     """Whether a row of yours plans this trip before it was booked: its first cell names the same two ends in the
     same order ("Phú Quốc - Nha Trang" for "✈️ 9G2952: Phuquoc - Nhatrang"; one may hold the other, as a station's
-    name its town's), or, for a ride whose ends are addresses ("234 Tay Son - Vinh Duc Hospital"), towns within NEAR
+    name its town's), or, for a ride whose ends are addresses ("12 Le Loi - Central Market"), towns within NEAR
     km of them (where(name) -> (lat, lon), leg["ends"] [lat, lon, lat, lon]); no flight or train of its own (no ":"),
     and its Date cell is that day without a time."""
     first, mine = row[0]["text"], _ends(leg["title"])
