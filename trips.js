@@ -343,7 +343,8 @@ function create({ towns, cities, days, flights, airports, groundTrips, stays, ac
       flights: fl.map(f => ({ id: f.id, date: f.date, from: f.from, to: f.to, flight_number: f.flight_number, airline: f.airline, distance: f.distance,
         from_city: ap[f.from]?.city, to_city: ap[f.to]?.city })),
       ground: gt.map(t => ({ id: t.id, date: t.date, arrival: t.arrival, mode: t.mode, service: t.service, from: t.from, to: t.to, distance: t.distance })),
-      stays: st.map(s => ({ id: s.id, what: s.what, start: s.start, end: s.end, place: s.place, hotel: s.hotel, type: s.type, provider: s.provider, lat: s.lat, lon: s.lon, away: away.get(s)?.nights })),
+      stays: st.map(s => ({ id: s.id, what: s.what, start: s.start, end: s.end, place: s.place, hotel: s.hotel, type: s.type, provider: s.provider, lat: s.lat, lon: s.lon, away: away.get(s)?.nights,
+        ...(s.paid ? { paid: s.paid, price: s.price } : {}) })),  // whether you still pay (tripmail), for the Paid column
       activities: acts.map(a => ({ id: a.id, date: a.date, name: a.name, sport: a.sport, distance: a.distance, moving_time: a.moving_time, elevation: a.elevation,
         weather: wx[a.id] || null })), body,
       photo_ids: ph.map(p => p[0]), photos: ph.map(p => [p[0], p[1], p[2], p[3], p[4] || 0]), moves,

@@ -34,7 +34,8 @@ function bundle(coming, { flights, groundTrips, airports, sights = null, saved =
             from: { name: g.from, at: (x.bed_ends || []).includes('from') ? null : spot(x.from_lat, x.from_lon) }, to: { name: g.to } };
         })].sort((a, b) => a.at.localeCompare(b.at)),
       beds: t.stays.map(s => ({ start: s.start, end: s.end || s.start, name: s.hotel || '', type: s.type || '', place: s.place || '', country: s.country || '',
-        address: s.address || '', provider: s.provider || '', code: bookingCode(s), at: s.spot === 'hotel' ? spot(s.lat, s.lon) : null })),
+        address: s.address || '', provider: s.provider || '', code: bookingCode(s), at: s.spot === 'hotel' ? spot(s.lat, s.lon) : null,
+        paid: s.paid || '', price: s.price || '' })),  // whether you still pay there (tripmail), and how much
       cars: t.cars.map(c => ({ start: c.start, end: c.end || c.start, name: c.type || 'Rental car', place: c.place || '', provider: c.provider || '', code: bookingCode(c) })),
       missing: t.missing.map(m => ({ kind: m.kind, text: m.text, when: m.when, from: m.from || '', to: m.to || '', todo: !!m.todo })),
       todos: t.todos.filter(d => d.start || d.deadline).map(d => ({ title: d.title, start: d.start, deadline: d.deadline })),

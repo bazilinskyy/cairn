@@ -13,7 +13,7 @@ const groundTrips = [{ id: 7, date: '2027-03-14 09:48:00', arrival: '2027-03-14 
 const coming = [{ id: '2027-03-10', name: 'Trip', start: '2027-03-10', end: '2027-03-16', countries: [{ cc: 'HK', days: 5 }],
   flights: [{ id: 1, date: flights[0].date, from: 'QLA', to: 'QHK', flight_number: 'ZZ1', airline: 'Zed', checkin: { title: 'check in ZZ1', status: 'done' } }],
   ground: [{ id: 7, date: groundTrips[0].date, mode: 'train', from: 'Larchford', to: 'Oakmere' }, { id: 8, date: '2027-03-15', mode: 'bus', from: 'Oakmere', to: 'Elmstead' }],
-  stays: [{ start: '2027-03-12', end: '2027-03-14', hotel: 'Rosehip House', place: 'Jade Bay', code: '5000000001', address: '1 Elm Road, Jade Bay', lat: 1, lon: 2, spot: 'hotel' },
+  stays: [{ start: '2027-03-12', end: '2027-03-14', hotel: 'Rosehip House', place: 'Jade Bay', code: '5000000001', address: '1 Elm Road, Jade Bay', lat: 1, lon: 2, spot: 'hotel', paid: 'property', price: '700 HKD' },
     { start: '2027-03-14', end: '2027-03-15', place: 'Oakmere', code: 'manual-oakmere', lat: 3, lon: 4 }],
   cars: [{ start: '2027-03-12', end: '2027-03-14', place: 'Jade Bay', type: 'Small car' }],
   missing: [{ kind: 'stay', key: 'k', text: 'Book a place to stay in Elmstead', when: '2027-03-01', from: '2027-03-15', to: '2027-03-15' }],
@@ -32,6 +32,7 @@ test('a flight lands in its own time zone, with its booking code and seat', () =
 
 test('a code made up for a stay without one is not shown', () => {
   assert.deepStrictEqual(trip.beds.map(b => b.code), ['5000000001', '']);
+  assert.deepStrictEqual(trip.beds.map(b => [b.paid, b.price]), [['property', '700 HKD'], ['', '']]);  // whether you still pay there
   assert.deepStrictEqual(['HMTEST1', '12345-678901', 'cs-someone-20270301', '2027-03-01'].map(code => bookingCode({ code })), ['HMTEST1', '12345-678901', '', '']);
   assert.ok(!JSON.stringify(got).includes('manual-'));
 });

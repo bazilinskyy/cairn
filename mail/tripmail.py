@@ -676,6 +676,7 @@ def stay_zone(state, places):
 
 
 STAY_FIELDS = ("code", "what", "provider", "place", "country", "start", "end", "type", "price", "hotel")
+# sent only when the email said them, so a stay read before is not sent again for nothing
 
 
 def sync_stays(state, con, dry=False):
@@ -698,8 +699,9 @@ def sync_stays(state, con, dry=False):
                 s["contrail"] = [None, "cancelled"]  # done: not asked again
             continue
         body = {k: s.get(k) or "" for k in STAY_FIELDS}
-        if s.get("address"):  # only when known: the stays sent without one are not all sent again
-            body["address"] = s["address"]
+        for k in ("address", "paid"):  # only when known: the stays sent without one are not all sent again
+            if s.get(k):
+                body[k] = s[k]
         signature = json.dumps(body, sort_keys=True)
         if sent and sent[1] == signature:
             continue
@@ -1269,8 +1271,8 @@ def history(args, cfg, sec):
         if not (s.code and s.place and s.start):  # Cairn needs all three; such a mail is listed to look at by hand
             log(f"  skipped {s.what} {s.provider} {s.code or '(no code)'} {s.start or '(no date)'}: no place, code or date")
             continue
-        con.add_stay({k: (getattr(s, k).isoformat() if hasattr(getattr(s, k), "isoformat") else getattr(s, k) or "")
-                      for k in STAY_FIELDS})
+        con.add_stay({**{k: (getattr(s, k).isoformat() if hasattr(getattr(s, k), "isoformat") else getattr(s, k) or "")
+                         for k in STAY_FIELDS}, **({"paid": s.paid} if s.paid else {})})
     for t in con.stays():
         if t.get("code") in cancelled and t["code"] not in found:
             con.delete(f"stays/{t['id']}")

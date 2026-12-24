@@ -6,6 +6,16 @@
 
 let tripList = null, tripShown = null, tripMap = null;
 
+// Whether a stay is paid, as its booking email said (tripmail: mail/stays.py PAID); the words carry it, not a colour
+const PAID = { paid: ['✅', 'Paid'], property: ['💵', 'Pay at the property'], later: ['⏳', 'Charged later'], due: ['⚠️', 'Not paid yet'] };
+const todayStr = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
+function paidCell(s) {
+  const p = PAID[s.paid], over = (s.end || s.start) < todayStr();
+  if (!p || (over && s.paid !== 'paid')) return over || s.what === 'car' ? '' : '<small>Not known</small>';  // after a stay only "paid" still says something
+  return `${p[0]} ${p[1]}${s.price ? `<small>${escapeHTML(s.price.replace(/\d{4,}/, n => Number(n).toLocaleString('en-GB')))}</small>` : ''}`;  // 773,760 VND
+}
+const paidNote = s => (PAID[s.paid] ? ` · ${PAID[s.paid][0]} ${PAID[s.paid][1]}` : '');
+
 function loadTrips() {
   if (!tripList) tripList = fetch('/api/trips').then(r => (r.ok ? r.json() : [])).catch(() => []);
   return tripList;
@@ -163,7 +173,7 @@ function prepBlock(t, withTitle) {
     ...t.flights.filter(f => ahead(f.date)).map(f => [f.date, `✈️ ${hhmm(f.date)}<b>${escapeHTML(f.flight_number || '')}</b> ${escapeHTML(f.from_city || f.from)} → ${escapeHTML(f.to_city || f.to)} ${badge(f)}`]),
     ...t.ground.filter(g => ahead(g.date)).map(g => [g.date, `${modeTag(g.mode)}${hhmm(g.date)}${escapeHTML(g.from)} → ${escapeHTML(g.to)}`]),
     ...t.stays.filter(x => ahead(x.end || x.start)).map(s => { const n = nights(s.start, s.end);
-      return [`${s.start} 99`, `🏨 <b>${escapeHTML(s.hotel || s.type || 'Stay')}</b> ${escapeHTML(s.place || '')} <small>${n ? `${n} night${n > 1 ? 's' : ''}` : ''}${s.provider ? ` · ${escapeHTML(s.provider)}` : ''}</small>`]; }),
+      return [`${s.start} 99`, `🏨 <b>${escapeHTML(s.hotel || s.type || 'Stay')}</b> ${escapeHTML(s.place || '')} <small>${n ? `${n} night${n > 1 ? 's' : ''}` : ''}${s.provider ? ` · ${escapeHTML(s.provider)}` : ''}${paidNote(s)}</small>`]; }),
     ...t.cars.filter(c => ahead(c.end || c.start)).map(c => [`${c.start} 98`, `${rentalIcon(c)} ${rentalName(c)} <small>${escapeHTML(c.place || '')} · until ${fmtDayName(c.end || c.start)}${c.provider ? ` · ${escapeHTML(c.provider)}` : ''}</small>`])]
     .sort((a, b) => a[0].localeCompare(b[0]));
   const byDay = [];
@@ -311,10 +321,12 @@ function renderTrip() {
     'Weather on rides: Open-Meteo\'s history at the start, over the ride\'s hours. Sleep, heart: from Garmin, the night before that day and the day\'s resting heart rate.', 'glance');
   if (d.towns.length) html += section('Towns', `<p>${d.towns.map(c => `${flagOf(c.country)}${city(c)} <small>${plural(c.days, 'day')}</small>`).join(' · ')}</p>`);
   if (stays.length || cars.length) {
-    html += section('Stays and rental cars', table(['When', 'Nights', 'Where', 'Booked'], d.stays.map(s =>
+    // whether you still pay (tripmail reads it from the booking email): only for stays not over
+    const paidCol = d.stays.some(s => s.paid || (s.end || s.start) >= todayStr());
+    html += section('Stays and rental cars', table(['When', 'Nights', 'Where', 'Booked', ...(paidCol ? ['Paid'] : [])], d.stays.map(s =>
       `<tr><th>${s.what === 'car' ? rentalIcon(s) : '🏨'} ${tripRange(s.start, s.end)}</th><td>${nights(s)}${awayNote(s)}</td>` +
       `<td><b>${escapeHTML(s.hotel || s.type || (s.what === 'car' ? rentalName(s) : 'Stay'))}</b><small>${escapeHTML(s.place || '')}</small></td>` +
-      `<td>${escapeHTML(s.provider || '')}</td></tr>`)));
+      `<td>${escapeHTML(s.provider || '')}</td>${paidCol ? `<td>${paidCell(s)}</td>` : ''}</tr>`)));
   }
   if (d.flights.length) {
     html += section('Flights', table(['When', 'Flight', 'Route', DU()], d.flights.map(f =>

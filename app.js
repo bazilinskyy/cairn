@@ -536,7 +536,8 @@ const WHEN = /^\d{4}-\d\d-\d\d( \d\d:\d\d(:\d\d)?)?$/, DAY = /^\d{4}-\d\d-\d\d$/
 const RULES = {
   flight: { from: CODE, to: CODE, date: WHEN, arrival: WHEN },
   ground: { date: WHEN, arrival: WHEN, mode: /^(train|bus|ferry|hitch|drive|cable)$/ },
-  stay: { start: DAY, end: DAY, what: /^(stay|car)$/, vehicle: /^(car|scooter)$/ }  // a rental: a car, or a scooter (or moped)
+  stay: { start: DAY, end: DAY, what: /^(stay|car)$/, vehicle: /^(car|scooter)$/,  // a rental: a car, or a scooter (or moped)
+    paid: /^(paid|property|later|due)$/ }  // whether you still pay (tripmail, mail/stays.py PAID)
 };
 function badField(kind, body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'a JSON object is needed';
@@ -680,13 +681,14 @@ app.post('/api/stays', (req, res) => {
   if (!s.code || !s.place || !s.start) return res.status(400).json({ error: 'code, place and start are required' });
   if (!s.hotel) delete s.hotel;  // a mail without the hotel's name or address leaves the one Cairn has
   if (!s.address) delete s.address;
+  if (!s.paid) delete s.paid;  // a mail that does not say leaves what an earlier one said
   if (removedStays.has(s.code)) return res.json({ ignored: 'deleted before', code: s.code });
   const same = stays.find(x => x.code === s.code);
   // the same stay from Booking.com's data export (other numbers, same dates): it takes the mail's code and keeps its
   // hotel's position, which a mail does not give
   const exported = !same && stays.find(x => x.source === 'booking' && x.what === s.what && x.start === s.start && (x.end || '') === (s.end || ''));
   if (exported) {
-    Object.assign(exported, { code: s.code, price: s.price || exported.price, type: s.type || exported.type, hotel: exported.hotel || s.hotel, ...(s.address && { address: s.address }) });
+    Object.assign(exported, { code: s.code, price: s.price || exported.price, type: s.type || exported.type, hotel: exported.hotel || s.hotel, ...(s.address && { address: s.address }), ...(s.paid && { paid: s.paid }) });
     saveStays();
     return res.json(exported);
   }

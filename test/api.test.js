@@ -213,6 +213,10 @@ test('stays: one per booking code, a new place forgets the old position', async 
   const b = await (await call('POST', '/api/stays', { ...faro, end: '2026-10-24' })).json();
   assert.strictEqual(b.id, a.id);
   assert.strictEqual(b.lat, 37.02);  // same place: position kept
+  // whether it is paid: kept when a later mail does not say, never a word Cairn does not know
+  assert.strictEqual((await (await call('POST', '/api/stays', { ...faro, end: '2026-10-24', paid: 'property' })).json()).paid, 'property');
+  assert.strictEqual((await (await call('POST', '/api/stays', { ...faro, end: '2026-10-24', paid: '' })).json()).paid, 'property');
+  assert.strictEqual((await call('POST', '/api/stays', { ...faro, paid: 'maybe' })).status, 400);
   const c = await (await call('POST', '/api/stays', { ...faro, place: 'Olhão' })).json();
   assert.strictEqual(c.lat, undefined);
   assert.strictEqual((await call('POST', '/api/stays', { code: 'X' })).status, 400);

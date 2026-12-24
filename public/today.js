@@ -99,11 +99,14 @@ if (typeof document !== 'undefined') {
       `<div><b>${esc(from)} → ${esc(to)}</b></div><div class="dim">${esc(info)}</div>` +
       row(...r.booking.split(', ').map((c, i) => copy(i ? 'Also' : 'Booking', c)), mapLink(flight ? r.from.name || `${r.from.code} airport` : r.from.at ? r.from.at.join(',') : r.from.name, flight ? 'Airport' : r.mode === 'train' ? 'Station' : 'Start')) + '</div>';
   }
+  // whether you still pay for a bed, as its booking email said (tripmail)
+  const PAID = { paid: '✅ Paid', property: '💵 Pay at the property', later: '⏳ Charged later by the site', due: '⚠️ Not paid yet' };
   function bedCard(b, day) {
     const n = nightsOf(b), i = Math.round((Date.parse(day) - Date.parse(b.start)) / 864e5) + 1;
+    const paid = PAID[b.paid] ? `<div class="${b.paid === 'due' ? 'warn' : ''}">${PAID[b.paid]}${b.price && b.paid !== 'paid' ? `: ${esc(b.price.replace(/\d{4,}/, n => Number(n).toLocaleString('en-GB')))}` : ''}</div>` : '';
     return `<div class="card"><div>🏨 <b>${esc(b.name || b.type || 'Stay')}</b></div>` +
       `<div class="dim">${esc([b.name && b.type, b.place, n > 1 ? `night ${i} of ${n}` : ''].filter(Boolean).join(' · '))}</div>` +
-      (b.address ? `<div>${esc(b.address)}</div>` : '') +
+      (b.address ? `<div>${esc(b.address)}</div>` : '') + paid +
       row(mapLink(bedQuery(b)), b.address && `<button class="btn" type="button" data-copy="${esc(b.address)}">Copy address</button>`, copy(esc(b.provider || 'Booking'), b.code)) + '</div>';
   }
   // the suggested day: a few things to see near the bed, in the order of a walk from it, and that walk on Google Maps

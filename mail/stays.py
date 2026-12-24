@@ -25,6 +25,7 @@ class Stay:
     link: str = ""
     hotel: str = ""    # the hotel's, hostel's or flat's own name, when the email gives it
     address: str = ""  # its street address, when the email gives it
+    paid: str = ""     # PAID: whether you still have to pay, when the email says
 
 
 TYPES = [("Hostel", r"hostel|\bdorm|\bbed in\b|capsule"),
@@ -36,6 +37,42 @@ DOLLARS = {"US$": "USD", "HK$": "HKD", "NZ$": "NZD", "NT$": "TWD", "AU$": "AUD",
            "S$": "SGD", "A$": "AUD", "C$": "CAD", "R$": "BRL"}  # before "$" alone: "HK$ 671.22" is not US dollars
 CURRENCY = {"€": "EUR", **DOLLARS, "$": "USD", "£": "GBP", "Rs.": "INR", "Rs": "INR", "₹": "INR", "Rp": "IDR",
             "₫": "VND", "฿": "THB", "₭": "LAK"}
+
+
+# Whether a booking is paid (Stay.paid): "paid" (the site or the property has the money), "property" (you pay when you
+# get there), "later" (charged by itself later: Booking.com's scheduled payments, a prepayment the property takes when
+# it likes, Airbnb's second part), "due" (nothing paid and nothing set to charge it: pay it on the site); "" when the
+# email does not say
+PAID = ("paid", "property", "later", "due")
+
+
+def _something(text):
+    """True when the price in the text is more than nothing ("€ 0" is nothing)."""
+    m = re.search(r"\d[\d.,]*", text or "")
+    return bool(m and re.search(r"[1-9]", m.group()))
+
+
+def _paid_booking(lines):
+    """Booking.com: "Total paid € 0" and "Total scheduled payments", "Total paid € 120", "You'll pay the hotel in the
+    hotel's local currency", "the final payment is handled by the property", "No further payment is required",
+    "You will be charged a prepayment", a "Pay now" button; its older layout says nothing."""
+    text = "\n".join(lines)
+    if re.search(r"(?i)no further payment is required", text):
+        return "paid"
+    if re.search(r"(?i)final payment is handled by the property|you.ll pay (?:the (?:hotel|property)|when you stay|at the property)"
+                 r"|pay (?:at|when you arrive at) the property|payment (?:is|will be) (?:collected|taken) by the property", text):
+        return "property"
+    total = _after(lines, r"Total paid")
+    if total:
+        later = _after(lines, r"Total scheduled payments")
+        if _something(total):
+            return "later" if _something(later) else "paid"  # a part paid, the rest charged later
+        return "later" if later or re.search(r"(?i)scheduled payment", text) else "due"
+    if re.search(r"(?i)you will be charged a prepayment", text):
+        return "later"
+    if any(re.match(r"(?i)pay now", l) for l in lines):  # its button, with nothing said paid
+        return "due"
+    return ""
 
 
 def type_of(*texts):
@@ -138,7 +175,9 @@ def _booking(subject, lines, html, received):
         return None
     code = _after(lines, r"Booking number") or _after(lines, r"Confirmation number") \
         or _after(lines, r"Confirmation(?=\s*:)")  # the newer layout (partner offers): "Confirmation: 1111222233334444555"
-    name = re.sub(r"^.*?(?:confirmed at|cancell?ed for)\s+", "", subject)
+    # the hotel's name from the subject ("... is confirmed at Some Hotel"); a reminder's subject names no hotel
+    named = re.search(r"(?:confirmed at|cancell?ed for)\s+(.+)", subject)
+    name = named.group(1) if named else ""
     # the hotel's address: "Street 1, Town, 1000, Country", not a room's description that has commas and a number too
     like = [l for l in lines if l.count(",") >= 3 and l != name and "expecting you" not in l
             and len(l.rsplit(",", 1)[-1].split()) <= 4 and not re.search(r"(?i)\b(?:views?|bathroom|featur\w+|offers|bed)\b", l)]
@@ -155,7 +194,8 @@ def _booking(subject, lines, html, received):
     room = next((l for l in lines if re.match(r"(?i)\d+\s.*\b(room|bed|apartment|studio|suite|dorm|house|villa)\b", l)), "")
     return Stay("booking", "stay", **common, type=type_of(name, room), hotel=_name(name), address=_street(address, place),
                 price=price(_after(lines, r"Total price") or _after(lines, r"You paid") or _after(lines, r"Price")),
-                link=_link(html, r"^(?:Modify your booking|See confirmation online)", r"booking\.com/(?:tpi_)?confirmation"))
+                link=_link(html, r"^(?:Modify your booking|See confirmation online)", r"booking\.com/(?:tpi_)?confirmation"),
+                paid=_paid_booking(lines))
 
 
 def _airbnb(subject, lines, html, received):
@@ -186,7 +226,8 @@ def _airbnb(subject, lines, html, received):
                 start=days[0] if days else None, end=days[1] if len(days) > 1 else None, address=address if "," in address else "",
                 type=type_of(next((l for l in lines if re.search(r"(?i)hosted by", l)), "")),
                 price=price(_after(lines, r"Total \(\w+\)") or _after(lines, r"Balance due(?: \(\w+\))?") or _after(lines, r"Amount paid")),
-                **common)
+                # Airbnb takes the whole price when you book, or a part now and the rest by itself on a day it gives
+                paid="later" if _something(_after(lines, r"Balance due(?: \(\w+\))?")) else "paid", **common)
 
 
 def _discovercars(subject, lines, html, received):
@@ -445,8 +486,11 @@ def _hostelworld(subject, lines, html, received):
     if cancelled:
         return Stay("cancel", "stay", **common)
     named = next((n for n, rx in TYPES if re.search(rx, name, re.I)), "Hostel")  # a hostel unless its name says otherwise
+    # Hostelworld takes a deposit; the rest you pay at the hostel
+    due = _after(lines, r"Balance (?:Due|Payable)|Te betalen bij aankomst|Amount due on arrival")
     return Stay("booking", "stay", **common, type=named, hotel=_name(name), address=address,
-                price=price(_after(lines, r"Total Cost|Totaalbedrag|TOTAL \(taxes included\)|Total(?!\s*Paid)")))
+                price=price(_after(lines, r"Total Cost|Totaalbedrag|TOTAL \(taxes included\)|Total(?!\s*Paid)")),
+                paid="property" if _something(due) else "")
 
 
 def _tripcom(subject, lines, html, received):

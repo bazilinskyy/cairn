@@ -281,3 +281,20 @@ if __name__ == "__main__":
     for t in tests:
         t()
     print(f"OK {len(tests)} tests")
+
+
+def test_whether_a_booking_is_paid():  # Stay.paid: the wordings Booking.com, Airbnb and Hostelworld use
+    paid = stays._paid_booking
+    assert load("hotel_booking.eml").paid == "later"  # "Total scheduled payments € 99.00", "Total paid € 0"
+    assert load("airbnb_booking.eml").paid == "later"  # "Balance due € 64.50": Airbnb charges the rest itself
+    assert load("booking_partner_offer.eml").paid in stays.PAID + ("",)
+    assert paid(["Payment information", "Total paid", "€ 120.00"]) == "paid"
+    assert paid(["No further payment is required before the stay."]) == "paid"
+    assert paid(["Total paid", "MYR 0", "Pay now"]) == "due"
+    assert paid(["Total scheduled payments", "€ 80", "Total paid", "€ 20"]) == "later"  # a part now, the rest later
+    assert paid(["You'll pay the hotel in the hotel's local currency (LAK) at the exchange rate on the day of payment."]) == "property"
+    assert paid(["We reserved your stay with Mastercard •••• 0000, but the final payment is handled by the property."]) == "property"
+    assert paid(["Prepayment", "You will be charged a prepayment of the total price at any time."]) == "later"
+    assert paid(["Pay now", "Some charges will be collected by the property:"]) == "due"
+    assert paid(["Local charges apply to in-country phone numbers."]) == ""  # the older layout says nothing
+    assert stays._something("€ 0") is False and stays._something("Rp 150,000") is True
