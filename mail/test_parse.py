@@ -335,6 +335,9 @@ def test_airports_by_name_near_the_flight():
     assert parse.named_airports(pdf, "VJ341", ap) == ["SGN", "PQC"]  # not the address far from the flight
     assert parse.named_airports(["Vertrek uit Đà Nẵng", "VJ 722", "Aankomst in Phu Quoc"], "VJ722", ap) == ["DAD", "PQC"]
     assert parse.named_airports(["Vertrek uit Ho Chi Minhstad", "VJ341"], "VJ341", ap) == []
+    change = ["Vertrek", "Referentie airline:QQ1ZZZ", "Ho Chi Minhstad > Phu Quoc", "VJ341", "Vertrek:", "11:40, 25 dec. 2026",
+              "Internationale luchthaven Tan Son Nhat", "Aankomst:", "12:40, 25 dec. 2026", "Internationale Luchthaven Phú Quốc"]
+    assert parse.named_airports(change, "VJ341", ap) == ["SGN", "PQC"]  # the labels, not the heading's order
 
 
 def test_booking_numbers_of_shops_and_agencies():

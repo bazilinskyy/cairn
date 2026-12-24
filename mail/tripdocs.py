@@ -500,19 +500,33 @@ def _ends(title):
     return ends if len(ends) == 2 and all(ends) else None
 
 
-def planned(row, cols, leg):
+NEAR = 25  # km: a ride's end this close to a town of your row is in it
+
+
+def planned(row, cols, leg, where=None):
     """Whether a row of yours plans this trip before it was booked: its first cell names the same two ends in the
     same order ("Phú Quốc - Nha Trang" for "✈️ 9G2952: Phuquoc - Nhatrang"; one may hold the other, as a station's
-    name its town's) and no flight or train of its own (no ":"), and its Date cell is that day without a time."""
+    name its town's), or, for a ride whose ends are addresses ("234 Tay Son - Vinh Duc Hospital"), towns within NEAR
+    km of them (where(name) -> (lat, lon), leg["ends"] [lat, lon, lat, lon]); no flight or train of its own (no ":"),
+    and its Date cell is that day without a time."""
     first, mine = row[0]["text"], _ends(leg["title"])
     date_cell = row[cols["date"]]["text"] if "date" in cols else ""
     theirs = _ends(first) if ":" not in first else None
     days = parse_dates(date_cell)
-    return bool(mine and theirs and days and days[0] == _when(leg["date"])[0] and not re.search(r"\d:\d\d", date_cell)
-                and all(a in b or b in a for a, b in zip(mine, theirs)))
+    if not (theirs and days and days[0] == _when(leg["date"])[0] and not re.search(r"\d:\d\d", date_cell)):
+        return False
+    if mine and all(a in b or b in a for a, b in zip(mine, theirs)):
+        return True
+    ends = leg.get("ends")
+    if not (where and ends and len(ends) == 4):
+        return False
+    import ground
+    names = re.split(r"\s[-–—]\s|\s*→\s*", first)
+    spots = [where(n) for n in names]
+    return all(spots) and all(ground.km_apart(p, tuple(e)) <= NEAR for p, e in zip(spots, (ends[:2], ends[2:])))
 
 
-def leg_row(transport, leg):
+def leg_row(transport, leg, where=None):
     """("done", row) if a Transport row has this trip on this day (same title, or same flight or train number);
     ("replace", row) for a row of yours that planned it (planned); else its place in time order: ("fill", row) when
     that row is empty, or ("insert", row to insert below)."""
@@ -524,7 +538,7 @@ def leg_row(transport, leg):
         if same and (leg["date"][:8] in text or (first and 0 <= (me[0] - first[0]).days <= 2)):
             return "done", r
     for r, row in enumerate(rows[1:], 1):
-        if planned(row, transport["cols"], leg):
+        if planned(row, transport["cols"], leg, where):
             return "replace", r
     for r, row in enumerate(rows[1:], 1):
         text = " ".join(c["text"] for c in row)
@@ -592,7 +606,8 @@ def wanted(state, airports, now, home, skip=()):
                               "date": f"{datetime.fromisoformat(r['dep_local']):%d.%m.%y %H:%M}",
                               "title": f"{plan.EMOJI.get(r['mode'], '🚌')} {number + ': ' if number else ''}{r['dep']} - {r['arr']}",
                               "codes": r.get("codes", []), "start": trip["start"] if trip else day,
-                              "end": trip["end"] if trip else r["arr_local"][:10], "price": r.get("price", "")}
+                              "end": trip["end"] if trip else r["arr_local"][:10], "price": r.get("price", ""),
+                              **({"ends": r["ends"]} if r.get("ends") else {})}
     return out
 
 
@@ -601,7 +616,7 @@ def _same_row(old, new):
     the older one was saved without one), or in what only picks or names the doc: the trip's name, and a flight's
     or ride's trip dates (they grow when the trip gets another flight), or in a flight's or ride's booking codes
     (an e-ticket brings the airline's). Such a change never empties the row."""
-    keep = ("price", "name") + (("start", "end", "codes") if old.get("what") == "leg" else ())
+    keep = ("price", "name") + (("start", "end", "codes", "ends") if old.get("what") == "leg" else ())
     return old != new and {**old, **dict.fromkeys(keep, "")} == {**new, **dict.fromkeys(keep, "")}
 
 
@@ -618,6 +633,7 @@ def _stub(name):
 class TripDocs:
     def __init__(self, google, folder, log, dry=False, skip=()):
         self.g, self.folder, self.log, self.dry, self.skip, self.names = google, folder, log, dry, set(skip), {}
+        self.where = None  # where(town name) -> (lat, lon), for rides whose ends are addresses (ground.place_finder)
         self.created = {}  # doc id -> name of the docs this run made
 
     def files(self, today=None):
@@ -671,7 +687,7 @@ class TripDocs:
             t = self._table(doc_id, "transport")
             if not t:
                 return
-            how, r = leg_row(t, spec)
+            how, r = leg_row(t, spec, self.where)
             values = {"transport": spec["title"], "date": spec["date"], "price": spec.get("price", ""),
                       "comments": "Booking code: " + ", ".join(spec["codes"]) if spec["codes"] else ""}
             if how == "fill":
@@ -715,9 +731,30 @@ class TripDocs:
         t = self._table(doc_id, "transport") if spec["what"] == "leg" and spec.get("codes") else None
         if not t or "comments" not in t["cols"]:
             return
-        how, r = leg_row(t, spec)
+        how, r = leg_row(t, spec, self.where)
         if how == "done":
             self.batch(doc_id, code_requests(t["rows"][r][t["cols"]["comments"]], spec["codes"]))
+
+    def adopt(self, doc_id, spec):
+        """A ride written in a row of its own before its ends' towns were known (the email gave addresses), moved into
+        the row of yours that planned it: that row gets its title, time, price (when it has none) and booking code
+        (above your comments), and tripmail's own row goes."""
+        t = self._table(doc_id, "transport")
+        how, r = leg_row(t, spec, self.where) if t else (None, None)
+        if how != "done":
+            return
+        p = next((i for i, row in enumerate(t["rows"][1:], 1) if i != r and planned(row, t["cols"], spec, self.where)), None)
+        if p is None:
+            return
+        c = t["cols"]
+        mine = {k: t["rows"][r][c[k]]["text"] for k in ("price", "comments") if k in c}
+        self.log(f"{'would move' if self.dry else 'move'} {spec['title']!r} into your row {t['rows'][p][0]['text']!r} in doc {self.names.get(doc_id)!r}")
+        if self.dry:
+            return
+        self.batch(doc_id, replace_cells(t, p, {"transport": spec["title"], "date": spec["date"], **mine}))
+        t = self._table(doc_id, "transport")
+        self.batch(doc_id, [{"deleteTableRow": {"tableCellLocation": {"tableStartLocation": {"index": t["start"]},
+                                                                      "rowIndex": r, "columnIndex": 0}}}])
 
     def remove(self, doc_id, spec):
         if spec["what"] == "stay":
@@ -729,7 +766,7 @@ class TripDocs:
                     return
         elif spec["what"] == "leg":
             t = self._table(doc_id, "transport")
-            how, r = leg_row(t, spec) if t else (None, None)
+            how, r = leg_row(t, spec, self.where) if t else (None, None)
             if how == "done":  # your comments stay (from a row you planned it in); tripmail's booking code goes
                 comments = t["rows"][r][t["cols"]["comments"]]["text"] if "comments" in t["cols"] else ""
                 mine = not comments or re.fullmatch(r"Booking code: [^\n]*", comments)
@@ -757,6 +794,8 @@ class TripDocs:
                 self.price(done[i]["doc"], desired[i])
                 if desired[i].get("codes") != done[i]["spec"].get("codes"):
                     self.codes(done[i]["doc"], desired[i])
+                if desired[i].get("ends") and not done[i]["spec"].get("ends"):
+                    self.adopt(done[i]["doc"], desired[i])
             done[i]["spec"] = desired[i]
         for i in list(steps["update"]):  # rescheduled within its day: its row's date (and title) rewritten in place,
             old, new = done[i]["spec"], desired[i]  # your price and comments kept

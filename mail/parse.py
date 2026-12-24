@@ -666,8 +666,37 @@ def named_airports(lines, flight, airports):
     "Phú Quốc", "Đà Nẵng"). For emails that give no airport codes and town names in their own language."""
     at = [i for i, line in enumerate(lines) if flight and re.search(rf"\b{flight[:2]}\s?{flight[2:]}\b", line)]
     near = sorted({j for i in at for j in range(max(0, i - 15), i + 16)}) if at else range(len(lines))
-    words = re.findall(r"[a-z]+", _fold(" ".join(lines[j] for j in near if j < len(lines))))
-    names, out = _airport_names(airports), []
+    near = [j for j in near if j < len(lines)]
+    names = _airport_names(airports)
+    out = _names_in(" ".join(lines[j] for j in near), names)
+    # a departure and an arrival label ("Vertrek:", "Aankomst:") say which is which, over the order of a heading
+    # such as "Ho Chi Minhstad > Phu Quoc" whose first town is not known by that name
+    ends = []
+    for label in (DEP_LABEL, ARR_LABEL):
+        found = None
+        for j in near:
+            if re.match(label, lines[j], re.I):
+                after = []
+                for line in lines[j:j + 4]:
+                    if after and re.match(f"{DEP_LABEL}|{ARR_LABEL}", line, re.I):
+                        break
+                    after.append(re.sub(f"{DEP_LABEL}|{ARR_LABEL}", " ", line, flags=re.I))
+                found = next(iter(_names_in(" ".join(after), names)), None)
+                if found:
+                    break
+        ends.append(found)
+    if all(ends) and ends[0] != ends[1]:
+        out = ends + [c for c in out if c not in ends]
+    return out
+
+
+DEP_LABEL = r"^\s*(?:vertrek|departure|depart(?:s|ing)?|abflug|d[ée]part|salida|partida)\s*:"
+ARR_LABEL = r"^\s*(?:aankomst|arrival|arriv(?:e|es|ing)|ankunft|arriv[ée]e|llegada|chegada)\s*:"
+
+
+def _names_in(text, names):
+    """Airport codes named in text, in order: one to four words that run together are a name in names."""
+    words, out = re.findall(r"[a-z]+", _fold(text)), []
     for i in range(len(words)):
         for n in (4, 3, 2, 1):
             code = names.get("".join(words[i:i + n]))

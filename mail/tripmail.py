@@ -488,6 +488,28 @@ THINGS_CANCEL = """on run argv
   end tell
 end run"""
 
+THINGS_OPEN = """on run argv
+  tell application "Things3"
+    set ids to id of (to dos of project (item 1 of argv) whose status is open)
+    set nms to name of (to dos of project (item 1 of argv) whose status is open)
+    set nts to notes of (to dos of project (item 1 of argv) whose status is open)
+  end tell
+  set out to ""
+  repeat with i from 1 to count of ids
+    set out to out & (item i of ids) & (character id 31) & (item i of nms) & (character id 31) & (item i of nts) & (character id 30)
+  end repeat
+  return out
+end run"""
+THINGS_DONE = """on run argv
+  tell application "Things3"
+    set td to to do id (item 1 of argv)
+    if status of td is open then
+      set notes of td to (notes of td) & linefeed & (item 2 of argv)
+      set status of td to completed
+    end if
+  end tell
+end run"""
+
 
 class ThingsTodos:
     """Check-in and arrival-form to-dos in a Things project, through AppleScript (flightmail.app holds the Automation permission)."""
@@ -515,6 +537,15 @@ class ThingsTodos:
 
     def remove(self, ref):  # cancel, so it stays visible in the logbook
         self._osa(THINGS_CANCEL, [ref])
+
+    def open_todos(self):
+        """[(id, title, notes)] of the project's open to-dos, yours too."""
+        out = self._osa(THINGS_OPEN, [self.project])
+        return [tuple((x.split("\x1f") + ["", ""])[:3]) for x in out.split("\x1e") if x.strip()]
+
+    def complete(self, ref, note):
+        """Tick a to-do off, with a line added to its notes."""
+        self._osa(THINGS_DONE, [ref, note])
 
     def trip(self, spec, key):
         """A trip's to-do with its checklist, which AppleScript cannot make: through Things' URL scheme (adding needs
@@ -744,6 +775,108 @@ def entry_todos(flights, airports, now, home=()):
             if c not in home_countries and datetime.fromisoformat(r["arr_local"]) > now}
 
 
+def merge_rides(state):
+    """The same train, bus or ferry read twice from two emails of one booking (the agency's and the operator's, each
+    naming the stops its own way): same mode, same departure minute, a booking code in common. The one tripmail made
+    events for stays (else the one with more codes, then the longer name); the others are forgotten, so the doc's row
+    of a forgotten one is emptied."""
+    ground, made = state.get("ground", {}), {e["flight"] + "@" + e["dep_local"] for e in state.get("legs", [])}
+    for k in sorted(ground):
+        r = ground.get(k)
+        if not r:
+            continue
+        twins = [j for j, x in ground.items() if x.get("mode") == r.get("mode") and x["dep_local"][:16] == r["dep_local"][:16]
+                 and set(x.get("codes") or []) & set(r.get("codes") or [])]
+        if len(twins) > 1:
+            keep = max(twins, key=lambda j: (j in made, len(ground[j].get("codes") or []), len(j)))
+            for j in twins:
+                if j != keep:
+                    log(f"{j} is {keep} again: forgotten")
+                    del ground[j]
+
+
+def ride_ends(state, con, now):
+    """Where each coming train, bus or ferry leaves and arrives ([lat, lon, lat, lon] in state["ground"][id]["ends"]),
+    as Cairn placed them, for telling which towns a ride whose email gives addresses goes between."""
+    ground = state.get("ground", {})
+    need = [r for r in ground.values() if not r.get("ends") and r["dep_local"][:10] >= now.date().isoformat()]
+    if not need:
+        return
+    placed = con.ground_ends()
+    for r in need:
+        ends = placed.get((r.get("mode"), r["dep_local"][:16]))
+        if ends:
+            r["ends"] = ends
+
+
+BUY = re.compile(r"(?i)^\s*(?:buy|book|get|order)\b.*?\b(tickets?|bus|train|ferry|boat|flights?|plane)\b(?:\s+(?:for|from))?"
+                 r"\s+(?:the\s+)?(?:(bus|train|ferry|boat|flight|plane)\s+)?(?:from\s+)?(.+?)\s+(?:to|-|–|→)\s+(.+?)\s*$")
+
+
+def bought(title, notes, today):
+    """(mode or "", from, to, day or None) of a to-do of yours to buy a ticket ("buy ticket for bus Quy Nhon to Hoi An",
+    "book train Vientiane to Luang Prabang for 20.12"), else None. The day from a date= in its notes (a search link),
+    else from the title."""
+    m = BUY.match(title)
+    if not m:
+        return None
+    kind = (m.group(2) or m.group(1)).lower()
+    mode = {"boat": "ferry", "plane": "flight", "flights": "flight", "ticket": "", "tickets": ""}.get(kind, kind)
+    a, b = m.group(3), re.sub(r"\s+(?:for|on|at|by)\s+.*$|\s+\d.*$", "", m.group(4))
+    day = None
+    d = re.search(r"\bdate=(\d{4}-\d\d-\d\d)", notes or "")
+    if d:
+        day = date.fromisoformat(d.group(1))
+    else:
+        d = re.search(r"\b(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?\b", title)
+        if d:
+            y = int(d.group(3)) if d.group(3) else today.year
+            day = date(y + 2000 if y < 100 else y, int(d.group(2)), int(d.group(1)))
+            if not d.group(3) and day < today - timedelta(days=60):
+                day = date(day.year + 1, day.month, day.day)
+    return mode, a.strip(), b.strip(), day
+
+
+def tick_bought(state, things, airports, where, now):
+    """Tick off your to-dos to buy a ticket (bought) once its booking is here: a coming flight, train, bus or ferry
+    between those towns (by name, or for a ride whose email gives addresses, within 25 km of them) on that day, or the
+    only one between them in the next 120 days when the to-do names no day. Its notes get the booking."""
+    import ground as groundmod
+    today = now.date()
+    rides = [dict(r, mode=r.get("mode") or "bus") for r in state.get("ground", {}).values()]
+    flights = [dict(r, mode="flight") for r in state.get("seen", {}).values() if r.get("dep") in airports and r.get("arr") in airports]
+    norm = lambda s: re.sub(r"[^a-z]", "", ground._norm(s.replace("Đ", "D").replace("đ", "d")))  # noqa: E731
+
+    def near(name, spot, label, km):
+        p = where(name) if where else None
+        n, lab = norm(name), norm(label)
+        return bool(n and lab and (n in lab or lab in n)) or bool(p and spot and groundmod.km_apart(p, spot) <= km)
+
+    def between(x, a, b):
+        if x["mode"] == "flight":
+            da, db = airports[x["dep"]], airports[x["arr"]]
+            return near(a, (da.lat, da.lon), da.city, 50) and near(b, (db.lat, db.lon), db.city, 50)
+        e = x.get("ends") or []
+        return near(a, tuple(e[:2]) if e else None, x["dep"], 25) and near(b, tuple(e[2:]) if e else None, x["arr"], 25)
+
+    for ref, title, notes in things.open_todos():
+        want = bought(title, notes, today)
+        if not want:
+            continue
+        mode, a, b, day = want
+        found = [x for x in rides + flights if x["dep_local"][:10] >= today.isoformat() and (not mode or x["mode"] == mode)
+                 and (x["dep_local"][:10] == day.isoformat() if day else x["dep_local"][:10] <= (today + timedelta(days=120)).isoformat())
+                 and between(x, a, b)]
+        if len(found) != 1 and not (day and found):
+            continue
+        x = min(found, key=lambda x: x["dep_local"])
+        when = datetime.fromisoformat(x["dep_local"])
+        code = plan.booking(x) if x.get("codes") else ""
+        what = x["flight"] if x["mode"] == "flight" else f"{x['dep']} → {x['arr']}"
+        things.complete(ref, f"Booked: {what}, {when:%-d.%-m.%Y %H:%M}" + (f", booking {code}" if code else "") + " (tripmail)")
+        log(f"to-do {title!r} ticked off: {what} {when:%Y-%m-%d %H:%M} is booked")
+
+
 def look_up_landings(state, con, cache, limit, airports, now):
     """Actual times of the flights that landed lately (claims.due_lookups), into state["actual"] by flight id; at most
     `limit` AeroDataBox lookups a month, with enrich's (cache)."""
@@ -880,6 +1013,15 @@ class CairnHTTP:
             return None
         return {"status": r.get("status", ""), "dep": r.get("departure_actual", ""), "arr": r.get("arrival_actual", ""),
                 "arr_kind": r.get("arrival_actual_kind", ""), "airline": r.get("airline", "")}
+
+    def ground_ends(self):
+        """{(mode, "YYYY-MM-DDTHH:MM"): [lat, lon, lat, lon]} of the trains, buses and ferries Cairn has placed."""
+        out = {}
+        for g in self._call("GET", "/api/ground") or []:
+            ends = [g.get(k) for k in ("from_lat", "from_lon", "to_lat", "to_lon")]
+            if all(isinstance(x, (int, float)) for x in ends) and g.get("date"):
+                out[(g.get("mode"), g["date"][:16].replace(" ", "T"))] = ends
+        return out
 
     def _ground(self, leg):
         dep, arr = leg.instants(self.airports)
@@ -1022,6 +1164,12 @@ class Logged:
     def actual(self, *a):  # a question too
         return self.store.actual(*a)
 
+    def ground_ends(self):  # and this
+        return self.store.ground_ends()
+
+    def open_todos(self):  # and this
+        return self.store.open_todos()
+
     def has_event_at(self, *a):
         return self.store.has_event_at(*a)
 
@@ -1152,6 +1300,19 @@ def run(args, cfg, sec):
                 save_state(work)
         except Exception as e:
             log(f"compensation not checked: {e!r}")
+    try:  # rides read twice, and where coming ones go (Cairn places them), for the docs and the to-dos below
+        merge_rides(work)
+        ride_ends(work, con, now())
+        if not args.dry_run:
+            save_state(work)
+    except Exception as e:
+        log(f"rides not placed: {e!r}")
+    where = ground.place_finder(REPO / "data" / "cities1000.txt")
+    if extras and cfg.get("tick_bought", True):
+        try:
+            tick_bought(work, Logged(extras[0], "things", args.dry_run), airports, where, now())
+        except Exception as e:
+            log(f"bought tickets not ticked off: {e!r}")
     if extras:
         todos, blocks, banners = (Logged(x, name, args.dry_run) for x, name in zip(extras, ("things", "work calendar", "banner")))
         run_extras(work, todos, blocks, banners, airports, now(), cfg.get("home_airports", ["AMS", "EIN", "RTM"]),
@@ -1160,6 +1321,7 @@ def run(args, cfg, sec):
             save_state(work)
     docs = open_docs(cfg, args.dry_run)
     if docs:
+        docs.where = where
         try:
             docs.run(work, airports, now(), cfg.get("home_airports", ["AMS", "EIN", "RTM"]))
             if extras and cfg.get("trip_todos", True):

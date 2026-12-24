@@ -51,6 +51,32 @@ def load_cities(path):
     return {k: tz for k, (_, tz) in best.items()}
 
 
+def place_finder(path):
+    """where(name): (lat, lon) of the most populous GeoNames town of that name ("Quy Nhon", "Hội An"; also other
+    names of towns over 20,000), spaces and accents aside, or None. The towns are read on the first call."""
+    best = {}
+
+    def where(name):
+        if not best:
+            with open(path, encoding="utf-8", newline="") as f:
+                for row in csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE):
+                    if len(row) < 15:
+                        continue
+                    pop = int(row[14] or 0)
+                    for n in {row[1], row[2]} | (set(row[3].split(",")) if pop >= 20000 else set()):
+                        k = re.sub(r"[^a-z]", "", _norm(n.replace("Đ", "D").replace("đ", "d")))
+                        if k and pop > best.get(k, (-1,))[0]:
+                            best[k] = (pop, float(row[4]), float(row[5]))
+        hit = best.get(re.sub(r"[^a-z]", "", _norm(name.replace("Đ", "D").replace("đ", "d"))))
+        return hit[1:] if hit else None
+    return where
+
+
+def km_apart(a, b):
+    """Distance in km between two (lat, lon), near enough for telling towns apart."""
+    return ((a[0] - b[0]) ** 2 + ((a[1] - b[1]) * cos(radians(a[0]))) ** 2) ** 0.5 * 111
+
+
 def zone_near(path):
     """zone(lat, lon): the time zone of the nearest GeoNames town within about a degree, else "". The towns are
     read on the first call."""

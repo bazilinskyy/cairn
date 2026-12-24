@@ -605,6 +605,57 @@ def test_landings_looked_up_and_claims_made():
     assert t["title"] == "claim EU 261 compensation for TP1: 400 € each" and "Made-up Air" in t["notes"], t
 
 
+def test_bought_ticket_todos():
+    from datetime import date as d
+    today = d(2026, 12, 24)
+    assert tripmail.bought("buy ticket for bus Quy Nhon to Hoi An", "https://12go.asia/x?date=2027-02-03&people=2", today) \
+        == ("bus", "Quy Nhon", "Hoi An", d(2027, 2, 3))
+    assert tripmail.bought("Book train Vientiane to Luang Prabang for 20.12", "", d(2026, 12, 1)) \
+        == ("train", "Vientiane", "Luang Prabang", d(2026, 12, 20))
+    assert tripmail.bought("book flight Hanoi - Hong Kong", "", today) == ("flight", "Hanoi", "Hong Kong", None)
+    assert tripmail.bought("cancel bus Nha Trang - Quy Nhon", "", today) is None
+    assert tripmail.bought("check in VJ1832", "", today) is None
+
+
+def test_bought_tickets_ticked_off_and_rides_merged():
+    from datetime import datetime as dt
+    import test_claims
+    state = {"ground": {
+        "bus:A>B@2027-02-03T11:00:00": {"flight": "bus:A>B", "mode": "bus", "dep": "12 Le Loi", "arr": "Central Market",
+                                        "dep_local": "2027-02-03T11:00:00", "arr_local": "2027-02-03T12:00:00", "codes": ["QQ1234"]},
+        "bus:A>B Hoi An@2027-02-03T11:00:00": {"flight": "bus:A>B Hoi An", "mode": "bus", "dep": "12 Le Loi",
+                                               "arr": "Central Market Hoi An", "dep_local": "2027-02-03T11:00:00",
+                                               "arr_local": "2027-02-03T17:00:00", "codes": ["QQ1234", "777"]}},
+        "legs": [{"flight": "bus:A>B Hoi An", "dep_local": "2027-02-03T11:00:00"}],
+        "seen": {"KL9@2027-01-09": {"flight": "KL9", "dep": "AMS", "arr": "LIS", "dep_local": "2027-01-09T09:00",
+                                    "arr_local": "2027-01-09T11:00", "codes": ["ZZ9ZZ9"]}}}
+    tripmail.merge_rides(state)
+    assert list(state["ground"]) == ["bus:A>B Hoi An@2027-02-03T11:00:00"]  # the one with the event stays
+
+    class Con:
+        def ground_ends(self):
+            return {("bus", "2027-02-03T11:00"): [13.754, 109.21, 15.88, 108.332]}
+    now = dt(2026, 12, 24, 9, 0)
+    tripmail.ride_ends(state, Con(), now)
+    assert state["ground"]["bus:A>B Hoi An@2027-02-03T11:00:00"]["ends"] == [13.754, 109.21, 15.88, 108.332]
+
+    class Things:
+        done = []
+
+        def open_todos(self):
+            return [("t1", "buy ticket for bus Quy Nhon to Hoi An", "https://example.com/?date=2027-02-03"),
+                    ("t2", "buy ticket for bus Hoi An to Hue", "https://example.com/?date=2027-01-05"),
+                    ("t3", "book flight Amsterdam to Lisbon", ""),
+                    ("t4", "cancel bus Nha Trang - Quy Nhon", "")]
+
+        def complete(self, ref, note):
+            self.done.append((ref, note))
+    towns = {"Quy Nhon": (13.776, 109.224), "Hoi An": (15.879, 108.335)}
+    tripmail.tick_bought(state, Things(), test_claims.AIRPORTS, towns.get, now)
+    assert Things.done == [("t1", "Booked: 12 Le Loi → Central Market Hoi An, 3.2.2027 11:00, booking QQ1234 (tripmail)"),
+                           ("t3", "Booked: KL9, 9.1.2027 09:00, booking ZZ9ZZ9 (tripmail)")], Things.done
+
+
 if __name__ == "__main__":
     tests = [f for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f) and hasattr(f, "__code__")]
     for t in tests:

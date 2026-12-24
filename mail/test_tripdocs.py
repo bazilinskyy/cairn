@@ -204,6 +204,31 @@ def test_a_flight_rescheduled_that_day_keeps_its_row_and_comments():
     assert texts(g.docs["d1"]["tables"][1])[1:] == [["✈️ FR1: Amsterdam - Faro", "28.02.27 11:30", "50€", "Booking code: ABC123\nseat 3A"]]
 
 
+def test_a_ride_between_addresses_joins_the_row_that_planned_it():
+    """The email names the stops by address; once Cairn has placed them, the row of yours for those towns gets it."""
+    towns = {"Quy Nhon": (13.776, 109.224), "Hoi An": (15.879, 108.335)}
+    g = FakeGoogle({"d1": {"name": "Portugal 2026", "tables": [rows(PLAN, ["Faro", "10–12.11.26", "", "", ""]),
+                    rows(TRANSPORT, ["✈️ X1: Eindhoven - Faro", "10.11.26 13:45", "", ""],
+                         ["Quy Nhon - Hoi An", "11.11.26", "", "https://example.com/search"])]}})
+    ride = {"flight": "bus:12 Le Loi>Central Market Hoi An", "mode": "bus", "dep": "12 Le Loi",
+            "arr": "Central Market Hoi An", "dep_local": "2026-11-11T11:00:00", "arr_local": "2026-11-11T17:00:00",
+            "codes": ["QQ1234"], "price": "30€"}
+    state = {"ground": {"r1": ride}}
+    docs = tripdocs.TripDocs(g, "folder", lambda m: None)
+    docs.where = towns.get
+    docs.run(state, AIRPORTS, NOW, ["AMS"])  # not placed yet: a row of its own
+    assert len(g.docs["d1"]["tables"][1]) == 4, texts(g.docs["d1"]["tables"][1])
+    ride["ends"] = [13.754, 109.21, 15.88, 108.332]
+    docs.run(state, AIRPORTS, NOW, ["AMS"])
+    assert texts(g.docs["d1"]["tables"][1])[1:] == [
+        ["✈️ X1: Eindhoven - Faro", "10.11.26 13:45", "", ""],
+        ["🚌 12 Le Loi - Central Market Hoi An", "11.11.26 11:00", "30€", "Booking code: QQ1234\nhttps://example.com/search"]], \
+        texts(g.docs["d1"]["tables"][1])
+    far = {**ride, "ends": [10.0, 106.0, 15.88, 108.332]}  # leaves somewhere else: not that row
+    assert not tripdocs.planned(rows(["Quy Nhon - Hoi An", "11.11.26", "", ""])[0], {"date": 1}, 
+                                {"title": "🚌 X - Y", "date": "11.11.26 11:00", "ends": far["ends"]}, towns.get)
+
+
 def test_rental_car_in_transport():
     g = FakeGoogle({"d1": {"name": "Portugal 2026", "tables": [
         rows(PLAN, ["Faro", "10–12.11.26", "", "", ""], ["Lagos", "12–14.11.26", "", "", "beach"]),
