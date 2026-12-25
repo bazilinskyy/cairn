@@ -656,6 +656,56 @@ def test_bought_tickets_ticked_off_and_rides_merged():
                            ("t3", "Booked: KL9, 9.1.2027 09:00, booking ZZ9ZZ9 (tripmail)")], Things.done
 
 
+
+def test_times_flown_into_the_calendar_and_cairn():
+    from datetime import datetime as dt, timezone as tz
+    A = test_parse.parse.Airport
+    ap = {"SGN": A("Tan Son Nhat", "Ho Chi Minh City", "Asia/Ho_Chi_Minh", "Vietnam", 10.82, 106.65),
+          "PQC": A("Phu Quoc", "Phuquoc", "Asia/Ho_Chi_Minh", "Vietnam", 10.17, 103.99),
+          "AMS": A("Schiphol", "Amsterdam", "Europe/Amsterdam", "Netherlands", 52.31, 4.76),
+          "LIS": A("Lisbon", "Lisbon", "Europe/Lisbon", "Portugal", 38.77, -9.13)}
+    seen = {"VJ1@2027-03-01": {"flight": "VJ1", "dep": "SGN", "arr": "PQC", "dep_local": "2027-03-01T12:00:00",
+                               "arr_local": "2027-03-01T13:00:00", "codes": ["QQ1ZZZ"]},
+            "KL2@2027-03-02": {"flight": "KL2", "dep": "AMS", "arr": "LIS", "dep_local": "2027-03-02T09:00:00",
+                               "arr_local": "2027-03-02T11:00:00", "codes": ["QQ2ZZZ"]},
+            "KL3@2027-03-03": {"flight": "KL3", "dep": "AMS", "arr": "LIS", "dep_local": "2027-03-03T09:00:00",
+                               "arr_local": "2027-03-03T11:00:00", "codes": ["QQ3ZZZ"]}}
+    state = {"seen": seen,
+             "legs": [{**r, "event_id": f"E{i}", "contrail_id": i} for i, r in enumerate(seen.values(), 1)],
+             "actual": {"VJ1@2027-03-01": {"tries": 1, "status": "Unknown", "dep": "", "arr": "", "final": False},
+                        "KL2@2027-03-02": {"tries": 1, "status": "Arrived", "dep": "2027-03-02T09:20",
+                                           "arr": "2027-03-02T11:05", "arr_kind": "gate", "final": True, "found": "2027-03-02"},
+                        "KL3@2027-03-03": {"tries": 1, "status": "EnRoute", "dep": "2027-03-03T09:10", "arr": "", "final": False}}}
+    tracks = {"VJ1@2027-03-01": {"landed": True, "off": "2027-03-01T05:03+00:00", "on": "2027-03-01T05:43+00:00"},
+              "KL3@2027-03-03": {"landed": False, "off": "2027-03-03T08:10+00:00", "on": ""}}
+    tripmail.add_tracks(state, tracks, ap, dt(2027, 3, 1, 6, 30, tzinfo=tz.utc))
+    a = state["actual"]["VJ1@2027-03-01"]
+    assert (a["dep"], a["arr"], a["source"], a["final"], a["status"]) == ("2027-03-01T12:03", "2027-03-01T12:43", "ADS-B", True, "Arrived"), a
+    assert not state["actual"]["KL3@2027-03-03"].get("arr")  # not landed yet: AeroDataBox is asked again
+
+    class Cal:
+        done = []
+
+        def update(self, event_id, leg, note):
+            self.done.append((event_id, f"{leg.dep_local:%H:%M}", f"{leg.arr_local:%H:%M}", note))
+
+    class Con:
+        done = []
+
+        def flown(self, cid, leg, minutes):
+            self.done.append((cid, f"{leg.dep_local:%Y-%m-%d %H:%M}", minutes))
+
+    tripmail.apply_flown(state, Cal(), Con(), ap)
+    assert Cal.done == [("E1", "12:03", "12:43", "Flown: 12:03 - 12:43 (on the runway, ADS-B)"),
+                        ("E2", "09:20", "11:05", "Flown: 09:20 - 11:05 (at the gate, AeroDataBox)")], Cal.done
+    assert Con.done == [(1, "2027-03-01 12:03", 40), (2, "2027-03-02 09:20", 165)], Con.done
+    assert state["legs"][0]["dep_local"] == "2027-03-01T12:00:00"  # the timetable's stays: tripmail knows the flight by it
+    tripmail.apply_flown(state, Cal(), Con(), ap)
+    assert len(Cal.done) == 2 and len(Con.done) == 2  # once
+    state["actual"]["KL2@2027-03-02"]["arr"] = "2027-03-02T11:15"  # a later, better answer: again
+    tripmail.apply_flown(state, Cal(), Con(), ap)
+    assert Con.done[-1] == (2, "2027-03-02 09:20", 175), Con.done  # Lisbon is an hour behind
+
 if __name__ == "__main__":
     tests = [f for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f) and hasattr(f, "__code__")]
     for t in tests:

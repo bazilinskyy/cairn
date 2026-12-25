@@ -34,6 +34,7 @@ from email import policy
 from email.header import decode_header, make_header
 from email.utils import parseaddr, parsedate_to_datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from parse import Leg, is_passenger, is_pnr, load_airlines, load_airports, merge_codes, parse_email  # noqa: E402
@@ -896,6 +897,57 @@ def look_up_landings(state, con, cache, limit, airports, now):
         log(f"{r['flight']} {r['dep_local'][:10]}: {actual[k]}")
 
 
+def add_tracks(state, tracks, airports, now):
+    """Takeoffs and landings the ADS-B watcher saw (watch.py, tracks.json) into state["actual"], for a flight
+    AeroDataBox has been asked about and gave no landing for: its times are local at each airport, and once landed the
+    flight is not asked about again."""
+    import watch
+    actual, seen = state.get("actual", {}), state.get("seen", {})
+    for k, t in tracks.items():
+        a, r = actual.get(k), seen.get(k)
+        if not a or not r or a.get("arr") or not t.get("landed") or r.get("dep") not in airports or r.get("arr") not in airports:
+            continue
+        local = lambda x, ap: datetime.fromisoformat(x).astimezone(ZoneInfo(airports[ap].tz)).strftime("%Y-%m-%dT%H:%M") if x else ""
+        a.update({"dep": a.get("dep") or local(t.get("off"), r["dep"]), "arr": local(t.get("on"), r["arr"]),
+                  "arr_kind": "runway", "source": "ADS-B", "final": True})
+        a.setdefault("found", now.date().isoformat())
+        if a.get("status") in ("", "Unknown", None):
+            a["status"] = "Arrived"
+        log(f"{r['flight']} {r['dep_local'][:10]} flown by ADS-B: {a['dep'] or '?'} - {a['arr']}")
+
+
+def flown_targets(state):
+    """[(leg entry, Leg with the times flown, note)] for flights that have landed whose times flown (state["actual"]:
+    AeroDataBox's, else the ADS-B watcher's) are not yet in their event and in Cairn. The departure stays the
+    timetable's when only the landing is known."""
+    actual, seen, out = state.get("actual", {}), state.get("seen", {}), []
+    for e in state.get("legs", []):
+        k = f"{e['flight']}@{(e.get('dep_local') or '')[:10]}"
+        a, r = actual.get(k), seen.get(k)
+        if not a or not r or not a.get("arr") or not (a.get("final") or a.get("found")) or r.get("dep_local") != e.get("dep_local"):
+            continue
+        dep, arr = a.get("dep") or e["dep_local"][:16], a["arr"]
+        if e.get("flown") == [dep, arr] or arr <= dep:
+            continue
+        leg = Leg(e["flight"], e["dep"], e["arr"], datetime.fromisoformat(dep), datetime.fromisoformat(arr), tuple(e.get("codes") or ()))
+        how = "ADS-B" if a.get("source") == "ADS-B" else "AeroDataBox"
+        where = "on the runway" if a.get("arr_kind") == "runway" else "at the gate"
+        note = f"Flown: {dep[11:16]} - {arr[11:16]} ({where}, {how})" if a.get("dep") else f"Landed: {arr[11:16]} ({where}, {how})"
+        out.append((e, leg, note))
+    return out
+
+
+def apply_flown(state, cal, con, airports):
+    """The times flown into each flight's event (tripmail's own) and its Cairn flight (departure and duration)."""
+    for e, leg, note in flown_targets(state):
+        if e.get("event_id"):
+            cal.update(e["event_id"], leg, note)
+        if e.get("contrail_id"):
+            dep, arr = leg.instants(airports)
+            con.flown(e["contrail_id"], leg, int((arr - dep).total_seconds() // 60))
+        e["flown"] = [f"{leg.dep_local:%Y-%m-%dT%H:%M}", f"{leg.arr_local:%Y-%m-%dT%H:%M}"]
+
+
 def claim_todos(state, airports, carriers, airlines):
     """{"claim:..." : spec}: a to-do for each journey (or flight leaving Vietnam) that gives a right to compensation
     (claims.py), scheduled the day its landing was known. The time first booked comes from the leg tripmail made."""
@@ -1013,6 +1065,16 @@ class CairnHTTP:
             return None
         return {"status": r.get("status", ""), "dep": r.get("departure_actual", ""), "arr": r.get("arrival_actual", ""),
                 "arr_kind": r.get("arrival_actual_kind", ""), "airline": r.get("airline", "")}
+
+    def flown(self, cid, leg, minutes):
+        """A flight's departure and duration as flown."""
+        try:
+            self._call("PUT", self._path(cid), {"date": f"{leg.dep_local:%Y-%m-%d %H:%M:%S}",
+                                                "duration": f"{minutes // 60:02d}:{minutes % 60:02d}"})
+        except urllib.error.HTTPError as e:
+            if e.code != 404:  # deleted by hand
+                raise
+        self._flights = None
 
     def ground_ends(self):
         """{(mode, "YYYY-MM-DDTHH:MM"): [lat, lon, lat, lon]} of the trains, buses and ferries Cairn has placed."""
@@ -1295,11 +1357,21 @@ def run(args, cfg, sec):
             look_up_landings(work, con, cache, limit, airports, now().astimezone())
             cache_file.parent.mkdir(parents=True, exist_ok=True)
             cache_file.write_text(json.dumps(cache, indent=1))
+            tracks_file = home() / "tracks.json"  # the ADS-B watcher's (watch.py)
+            if tracks_file.exists():
+                add_tracks(work, json.loads(tracks_file.read_text()), airports, now().astimezone())
             claimed = claim_todos(work, airports, load_carriers(cfg), airlines)
             if not args.dry_run:
                 save_state(work)
         except Exception as e:
             log(f"compensation not checked: {e!r}")
+    if cfg.get("flown_times", True):
+        try:  # the times flights were flown, into their events and Cairn
+            apply_flown(work, cal, con, airports)
+            if not args.dry_run:
+                save_state(work)
+        except Exception as e:
+            log(f"times flown not applied: {e!r}")
     try:  # rides read twice, and where coming ones go (Cairn places them), for the docs and the to-dos below
         merge_rides(work)
         ride_ends(work, con, now())

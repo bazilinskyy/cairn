@@ -2,6 +2,7 @@
 # Installs tripmail and the Cairn service on this Mac (run it on mini, from the checkout):
 #   ~/.tripmail/tripmail.app   small AppleScript app that holds the Calendar permission and runs tripmail.py
 #   nl.tue.tripmail            launchd job: the app every 60 minutes (log ~/.tripmail/run.log)
+#   nl.tue.tripmail-watch      launchd job: watch.py every 2 minutes, takeoffs and landings by ADS-B (log ~/.tripmail/watch.log)
 #   nl.tue.cairn               launchd service: the Cairn server, kept running (log ~/.tripmail/cairn.log)
 # An install from before tripmail was renamed (it was flightmail) keeps ~/.flightmail and its flightmail.app, which
 # holds the permissions already; only the launchd job is renamed.
@@ -53,6 +54,29 @@ cat > "$AGENTS/$LABEL.plist" <<PLIST
 PLIST
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$AGENTS/$LABEL.plist"
+
+# takeoffs and landings from ADS-B while a flight may be in the air (no calendar access needed: a bare python)
+WATCH=nl.tue.tripmail-watch
+cat > "$AGENTS/$WATCH.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$WATCH</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$PY</string>
+    <string>$ROOT/mail/watch.py</string>
+  </array>
+  <key>EnvironmentVariables</key><dict><key>TRIPMAIL_HOME</key><string>$DIR</string></dict>
+  <key>StartInterval</key><integer>120</integer>
+  <key>StandardErrorPath</key><string>$DIR/watch.log</string>
+  <key>StandardOutPath</key><string>$DIR/watch.log</string>
+</dict>
+</plist>
+PLIST
+launchctl bootout "gui/$(id -u)/$WATCH" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$AGENTS/$WATCH.plist"
 
 if [ ! -f "$AGENTS/nl.tue.cairn.plist" ]; then
   sed -e "s#__REPO__#$ROOT#g" -e "s#__NODE__#$NODE#g" -e "s#__DIR__#$DIR#g" "$ROOT/mail/cairn.plist.template" > "$AGENTS/nl.tue.cairn.plist"

@@ -301,6 +301,7 @@ No account is needed for any of these; each is asked at most about once a second
 | `mail/plan.py` | check-in to-dos, busy blocks and trip banners from the flights you are on (no network) |
 | `mail/entry.py` | the online forms countries want before you arrive (arrival cards, ESTA, UK ETA) and their to-dos (no network) |
 | `mail/claims.py` | whether a flight that has been gives a right to compensation (EU 261, UK 261, Vietnam, Canada) and the to-do to claim it (no network) |
+| `mail/watch.py` | the ADS-B watcher: takeoffs and landings of your flights from adsb.lol and adsb.fi, every 2 minutes while one may be in the air |
 | `mail/stays.py` | hotel, Airbnb and rental car bookings out of an email (no network) |
 | `mail/tripdocs.py` | trip docs in Google Drive: Google client, the docs' tables, what goes where, the suggestions by Claude; `auth` signs in once |
 | `mail/test_*.py`, `mail/fixtures/` | tripmail tests and anonymised test emails |
@@ -464,6 +465,7 @@ A Cairn flight gets the date, route, flight number, airline and duration; the se
   - **Vietnam** (Decree 208/2026 and Circular 48/2026, from 1 July 2026) for a flight leaving Vietnam on any airline 4 hours or more after the schedule as it stood at 15:00 Hanoi time the day before: 220,000, 330,000 or 440,000 VND inside Vietnam, 28, 55, 88 or 165 USD abroad; due within 90 days. Weather, the airport, air traffic control and also technical faults free the airline.
   - **Canada** (APPR) for a journey to, from or in Canada 3 hours or more late at its end: 400, 700 or 1000 CAD (a large airline's sums), for a delay within the airline's control.
   Elsewhere a delay gives no fixed sum (a 1.5-hour delay from Laos into Vietnam, say, gives nothing). The to-do is scheduled the day the landing was known and due in 30 days (or by the rule's own deadline); one claim per passenger on the booking. Cancellations and denied boarding are not checked. `"trip_claims": false` turns it off.
+- **Times flown:** once a flight has landed, its event in the travel calendar and its flight in Cairn get the times it was flown (the event's notes say `Flown: 12:03 - 12:43 (on the runway, ADS-B)`, or `Landed: 22:10 (at the gate, AeroDataBox)` when only the landing is known): AeroDataBox's, from the compensation check's lookups above, else what a watcher saw. Some airlines (VietJet within Vietnam) have only a timetable at AeroDataBox, so `mail/watch.py` (launchd `nl.tue.tripmail-watch`, every 2 minutes) asks the free ADS-B services [adsb.lol](https://adsb.lol) and [adsb.fi](https://adsb.fi) for the plane by its callsign (`VJ341` flies as `VJC341`) from an hour before each of your flights departs to four hours after it lands, nothing at other times, and keeps the positions in `tracks.json` in tripmail's folder (a month). The takeoff is the first sighting low near the departure airport, the landing the first on the ground at the arrival airport, or the last low sighting near it: a few minutes either way, and nothing where no volunteer's receiver hears the plane low. Those times count for compensation too. The trip doc keeps the timetable's departure. `"flown_times": false` turns it off, `"flight_watch": false` the watcher.
 - **Tickets you meant to buy:** a to-do of yours in that project such as `buy ticket for bus Quy Nhon to Hoi An` or `book train Vientiane to Luang Prabang for 20.12` (buy, book, get or order; ticket, bus, train, ferry, boat or flight; `A to B`, `A - B` or `A → B`) is ticked off once a booking for it is here: a coming flight, train, bus or ferry between those towns (by name, or within 25 km of them for a ride whose email gives addresses) on its day (a `date=` in its notes, as in a 12Go search link, else a date in its title), or the only one between them in the next 120 days when it names no day. Its notes get `Booked: ..., booking QQ1234 (tripmail)`. `"tick_bought": false` turns it off.
 - **Busy block** in your work calendar (`work_calendar_account` / `work_calendar_title`) for each flight, train, bus or ferry that falls in working hours: `🛑 Vibe-busy`, from 2 hours before departure to 1 hour after arrival, made only when that time overlaps Monday to Friday 09:00–17:00 in `home_timezone`. Shown as busy, no alerts, with `[auto-split]` in its notes so [calsplit](https://github.com/bazilinskyy/vibe-work)'s nightly cleanup deletes it once past.
 - **Trip banner**: an all-day event in the travel calendar from the day you leave a home airport (`home_airports`) to the day you are back, named after the place you stay ("Tenerife"), the country when you stay in several places ("Portugal"), or the countries ("Spain · France"). It is shown as free, with alerts at 15:00 the day before and 09:00 on the day. When an all-day event of yours already covers the trip, no banner is made. A trip without a known return gets no banner yet.
@@ -559,7 +561,7 @@ On the always-on Mac, from the checkout:
 mail/install.sh
 ```
 
-macOS gives calendar access per app and silently refuses it to a bare Python started by launchd. So the script builds a small AppleScript app, `~/.tripmail/tripmail.app`, which holds the Calendar permission and runs `tripmail.py`. It builds the app only once, because a rebuild changes its signature and macOS would ask again. The script then schedules the app every 60 minutes (launchd `nl.tue.tripmail`) and installs the Cairn service if it is missing.
+macOS gives calendar access per app and silently refuses it to a bare Python started by launchd. So the script builds a small AppleScript app, `~/.tripmail/tripmail.app`, which holds the Calendar permission and runs `tripmail.py`. It builds the app only once, because a rebuild changes its signature and macOS would ask again. The script then schedules the app every 60 minutes (launchd `nl.tue.tripmail`), the ADS-B watcher every 2 minutes (launchd `nl.tue.tripmail-watch`, a plain Python, log `watch.log`), and installs the Cairn service if it is missing.
 
 Then fill in the `tripmail` settings and, **with the screen unlocked**, run a dry run and click Allow on the Calendar prompt (and, on the first real run that makes a to-do, on the prompt to control Things):
 
@@ -600,10 +602,11 @@ The sign-in asks for full Drive access, because the trip docs you made yourself 
 
 Other commands: `mail/tripmail.py calendars` lists the calendars EventKit sees. `mail/tripmail.py history [--days N] [--dry-run]` sends the stays, rental cars, trains, buses and ferries of past years (default 6000 days) from the mail into Cairn's map, never into the calendar or the trip docs; the hourly run only handles trips still ahead. A booking whose place, code or date could not be read is listed in its output and left out. It is safe to run again. Only one run works at a time (a lock file `run.lock` in tripmail's folder): a run started by hand while the hourly one is busy waits for it, as two runs editing the same doc put text at the wrong places. `--rescan-days N` reads all matching mail of the last N days again, for example after new rules were added (`open -W --env TRIPMAIL_ARGS="--rescan-days 365" ~/.tripmail/tripmail.app`); nothing is added twice.
 
-To remove the hourly job:
+To remove the hourly job and the watcher:
 
 ```
 launchctl bootout gui/$(id -u)/nl.tue.tripmail; rm ~/Library/LaunchAgents/nl.tue.tripmail.plist
+launchctl bootout gui/$(id -u)/nl.tue.tripmail-watch; rm ~/Library/LaunchAgents/nl.tue.tripmail-watch.plist
 ```
 
 ### Limits
@@ -1141,6 +1144,7 @@ python mail/test_sync.py       # the change, rebooking, cancellation and duplica
 python mail/test_plan.py       # check-in to-dos, busy blocks, trip banners
 python mail/test_entry.py      # arrival-form to-dos: which flights enter a country, when the form opens
 python mail/test_claims.py     # compensation: EU 261, UK 261, Vietnam, Canada; when landings are looked up
+python mail/test_watch.py      # the ADS-B watcher: callsigns, when it asks, takeoff and landing from sightings
 python mail/test_stays.py      # hotel, Airbnb and rental car emails
 python mail/test_tripdocs.py   # trip docs, against a fake Google Docs
 python mail/test_tripmail.py # entry point, Cairn client, stays sent to Cairn, alerts
