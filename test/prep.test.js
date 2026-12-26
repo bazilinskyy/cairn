@@ -78,3 +78,41 @@ test('card spending: each payment where you were that day, on its trip or at hom
   assert.deepStrictEqual(c.byTown.map(x => [x.name, x.eur]), [['Kraków', 20], ['Delft', 13]]);
   assert.deepStrictEqual(c.byTrip.map(x => [x.name, x.eur, x.stays, x.all]), [['Poland', 20, 30, 50]]);
 });
+
+test('two places for one night are told, with the one still free to cancel; two rooms of one hotel are not', async () => {
+  const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const stay = (id, a, b, more) => ({ id, what: 'stay', code: `C${id}`, place: 'Lisbon', start: day(a), end: day(b), ...more });
+  const { p } = make({ flights: () => [], todos: () => [], stays: [
+    stay(1, 10, 13, { hotel: 'Elm House', cancel_by: `${day(8)} 23:59` }), stay(2, 12, 14, { hotel: 'Oak Lodge', cancel_by: 'no' }),
+    stay(3, 10, 12, { hotel: 'elm house' }),   // a second room of the first
+    stay(4, 14, 15, { hotel: 'Ash Inn' }),     // the day one ends another begins: no night shared
+    { id: 5, what: 'car', code: 'C5', place: 'Lisbon', start: day(10), end: day(14) }] });
+  const [t] = await p.coming({ withForecast: false });
+  const doubles = t.missing.filter(m => m.kind === 'double');
+  assert.deepStrictEqual(doubles.map(m => [m.key, m.from, m.to, m.when]), [['prep|double|1|2', day(12), day(13), day(6)]]);
+  assert.match(doubles[0].text, /^Two places for the night from .*: Elm House and Oak Lodge\. Elm House can be cancelled for free until .* 23:59$/);
+});
+
+test('what is still to pay for a trip: at the door per currency, the rest in euros, from today on', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-owed-')), 'rates.json'), today = '2027-03-10';
+  fs.writeFileSync(file, JSON.stringify({ [`VND|${today}`]: 0.00004, [`USD|${today}`]: 0.9 }));
+  const stays = [
+    { what: 'stay', start: '2027-03-09', end: '2027-03-11', paid: 'property', price: '500000 VND' },  // begun: paid when you came
+    { what: 'stay', start: '2027-03-11', end: '2027-03-12', paid: 'property', price: '250000 VND' },
+    { what: 'stay', start: '2027-03-12', end: '2027-03-13', paid: 'property', price: '750000 VND' },
+    { what: 'stay', start: '2027-03-13', end: '2027-03-14', paid: 'property', price: '20 USD' },
+    { what: 'stay', start: '2027-03-14', end: '2027-03-15', paid: 'due', price: '99.50€' },
+    { what: 'stay', start: '2027-03-15', end: '2027-03-16', paid: 'later' },                          // no price
+    { what: 'stay', start: '2027-03-16', end: '2027-03-17', paid: 'paid', price: '80€' },
+    { what: 'stay', start: '2027-03-17', end: '2027-03-18', price: '70€' },                           // not said
+    { what: 'stay', start: '2027-05-01', end: '2027-05-02', paid: 'due', price: '10€' }];             // another trip
+  const s = spendingOf({ stays: () => stays, townAt: () => null, file });
+  assert.deepStrictEqual(s.owed('2027-03-05', '2027-03-20', today), {
+    property: { stays: 3, cash: [{ currency: 'VND', amount: 1000000 }, { currency: 'USD', amount: 20 }], eur: 58 },
+    due: { stays: 1, eur: 100 }, later: { stays: 1, eur: 0 }, unpriced: 1, rough: false });
+  assert.strictEqual(s.owed('2027-06-01', '2027-06-09', today), null);
+  assert.strictEqual(s.euros('250000 VND', today), 10);
+  assert.strictEqual(s.euros('80€', today), 80);
+  assert.strictEqual(s.euros('', today), null);
+});
+

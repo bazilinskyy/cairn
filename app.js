@@ -537,8 +537,22 @@ const RULES = {
   flight: { from: CODE, to: CODE, date: WHEN, arrival: WHEN },
   ground: { date: WHEN, arrival: WHEN, mode: /^(train|bus|ferry|hitch|drive|cable)$/ },
   stay: { start: DAY, end: DAY, what: /^(stay|car)$/, vehicle: /^(car|scooter)$/,  // a rental: a car, or a scooter (or moped)
-    paid: /^(paid|property|later|due)$/ }  // whether you still pay (tripmail, mail/stays.py PAID)
+    paid: /^(paid|property|later|due)$/,  // whether you still pay (tripmail, mail/stays.py PAID)
+    cancel_by: /^(no|\d{4}-\d\d-\d\d( \d\d:\d\d)?)$/ }  // until when cancelling is free, where the stay is; "no": never
 };
+// Whether a stay is paid, said by hand (the Paid column): it stays when a later mail says otherwise (paid_by), and what
+// the mail said is kept beside it (paid_mail), for the day you take your word back (paid: '')
+function paidByHand(s, changes) {
+  delete changes.paid_by, delete changes.paid_mail;  // Cairn's own
+  if (!('paid' in changes)) return;
+  if (changes.paid) { if (s.paid_by !== 'you') s.paid_mail = s.paid || ''; changes.paid_by = 'you'; }
+  else { changes.paid = s.paid_mail || ''; delete s.paid_by, delete s.paid_mail; }
+}
+// and the mail's word on a stay you spoke for goes beside yours
+function paidByMail(s, changes) {
+  delete changes.paid_by, delete changes.paid_mail;
+  if (s && s.paid_by === 'you' && changes.paid) { s.paid_mail = changes.paid; delete changes.paid; }
+}
 function badField(kind, body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'a JSON object is needed';
   for (const [k, v] of Object.entries(body)) {
@@ -682,13 +696,15 @@ app.post('/api/stays', (req, res) => {
   if (!s.hotel) delete s.hotel;  // a mail without the hotel's name or address leaves the one Cairn has
   if (!s.address) delete s.address;
   if (!s.paid) delete s.paid;  // a mail that does not say leaves what an earlier one said
+  if (!s.cancel_by) delete s.cancel_by;
   if (removedStays.has(s.code)) return res.json({ ignored: 'deleted before', code: s.code });
   const same = stays.find(x => x.code === s.code);
   // the same stay from Booking.com's data export (other numbers, same dates): it takes the mail's code and keeps its
   // hotel's position, which a mail does not give
   const exported = !same && stays.find(x => x.source === 'booking' && x.what === s.what && x.start === s.start && (x.end || '') === (s.end || ''));
+  paidByMail(same || exported, s);
   if (exported) {
-    Object.assign(exported, { code: s.code, price: s.price || exported.price, type: s.type || exported.type, hotel: exported.hotel || s.hotel, ...(s.address && { address: s.address }), ...(s.paid && { paid: s.paid }) });
+    Object.assign(exported, { code: s.code, price: s.price || exported.price, type: s.type || exported.type, hotel: exported.hotel || s.hotel, ...(s.address && { address: s.address }), ...(s.paid && { paid: s.paid }), ...(s.cancel_by && { cancel_by: s.cancel_by }) });
     saveStays();
     return res.json(exported);
   }
@@ -696,6 +712,7 @@ app.post('/api/stays', (req, res) => {
   if (car && car.contract) return res.json({ ignored: 'the counter contract of a car already there', car: car.contract });
   if (car) {  // the booking of a car added by hand (or from a trip doc or the calendar): it takes the booking's details
     const { id, ...changes } = s;
+    paidByMail(car, changes);
     if (/^rental car$/i.test(changes.type || '') && car.type) delete changes.type;  // what you wrote of it stays
     ground.forgetStay(car, changes, inCountry);
     Object.assign(car, changes);
@@ -754,8 +771,10 @@ app.put('/api/stays/:id', (req, res) => {
   const bad = badField('stay', req.body);
   if (bad) return res.status(400).json({ error: bad });
   const { id, ...changes } = req.body;
+  paidByHand(s, changes);
   ground.forgetStay(s, changes, inCountry);
   Object.assign(s, changes);
+  if (!s.paid) delete s.paid;
   saveStays();
   lookUpTrips();
   res.json(s);
@@ -2014,7 +2033,7 @@ app.get('/api/coming', async (_req, res) => res.json(await prep.coming()));
 const sights = require('./sights').create({ file: path.join(DATA_DIR, 'sights.json'), getJSON: ground.getJSON, overpass: ground.overpass, km: ground.km,
   simplify: ground.simplify, log: m => console.log(m) });
 const todayBundle = coming => require('./todaypage').bundle(coming, { flights, groundTrips: trips, airports,
-  sights, saved: readImport(path.join(DATA_DIR, 'saved_places.json'), []), km: ground.km });
+  sights, saved: readImport(path.join(DATA_DIR, 'saved_places.json'), []), km: ground.km, euros: p => spending.euros(p) });
 // the streets of each day's walk, then the sights around the coming stays (Overpass is slow), then the walks they make
 // (off with the other lookups)
 const walksOf = coming => todayBundle(coming).trips.flatMap(t => Object.values(t.plans || {}).map(require('./itinerary').walkPoints));
@@ -2545,7 +2564,7 @@ app.post('/api/suggestions/dismiss', (req, res) => {  // { key } or { keys: [..]
 app.get('/api/curiosities', (_req, res) => res.json(curiosities.get() || { pending: true }));
 app.get('/api/trips/:id', (req, res) => {
   const t = tripStore.get(req.params.id);
-  return t ? res.json({ ...t, music: music.top({ from: t.start, to: t.end }), spending: spending.forTrip(t.start, t.end), books: booksRead(t.start, t.end), tickets: walletTickets(t.start, t.end), code: code.between(t.start, t.end) })
+  return t ? res.json({ ...t, music: music.top({ from: t.start, to: t.end }), spending: spending.forTrip(t.start, t.end), owed: spending.owed(t.start, t.end), books: booksRead(t.start, t.end), tickets: walletTickets(t.start, t.end), code: code.between(t.start, t.end) })
     : res.status(404).json({ error: 'no such trip' });
 });
 

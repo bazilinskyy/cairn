@@ -47,7 +47,9 @@ function routeSvg(p, W = 400, H = 240) {
   const PAD = 24, T = 256, R = Math.PI / 180;
   const stops = p.stops.map(s => s.at), line = p.path || [p.from.at, ...stops, p.from.at];
   const all = [...line, p.from.at, ...stops];
-  const wx = (a, z) => ((a[1] + 180) / 360) * T * 2 ** z;
+  // east and west of the date line are side by side: every point within half a turn of the door (179.99 and -179.99)
+  const lon0 = p.from.at[1], near = lon => lon0 + ((((lon - lon0) % 360) + 540) % 360) - 180;
+  const wx = (a, z) => ((near(a[1]) + 180) / 360) * T * 2 ** z;
   const wy = (a, z) => { const s = Math.sin(a[0] * R); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * T * 2 ** z; };
   const span = (f, z) => { const v = all.map(a => f(a, z)); return [Math.min(...v), Math.max(...v)]; };
   // the zoom where the walk just fits (between the map's own steps: their tiles drawn a little larger or smaller)
@@ -101,9 +103,28 @@ if (typeof document !== 'undefined') {
   }
   // whether you still pay for a bed, as its booking email said (tripmail)
   const PAID = { paid: '✅ Paid', property: '💵 Pay at the property', later: '⏳ Charged later by the site', due: '⚠️ Not paid yet' };
+  const money = p => String(p == null ? '' : p).replace(/\d{4,}/, n => Number(n).toLocaleString('en-GB'));  // 773,760 VND
+  // What is still to pay for the beds from this day on: at the door in each currency (the cash to have) and about that
+  // in euros (the server's rate of the day the page was fetched); what is not paid yet and what the site will charge
+  function owedLine(trip, today) {
+    const sum = { property: 0, due: 0, later: 0 }, n = { property: 0, due: 0, later: 0 }, cash = new Map();
+    for (const b of trip.beds) {
+      if (b.start < today || !(b.paid in sum)) continue;
+      n[b.paid]++;
+      sum[b.paid] += b.eur || 0;
+      const m = /^([\d.]+)\s*(€|[A-Z]{3})$/.exec(String(b.price || '').trim());
+      if (b.paid === 'property' && m) cash.set(m[2], (cash.get(m[2]) || 0) + +m[1]);
+    }
+    const eur = x => `€${Math.round(x).toLocaleString('en-GB')}`, about = k => (sum[k] ? ` about ${eur(sum[k])}` : `: ${n[k]} stay${n[k] > 1 ? 's' : ''}`);
+    const door = [...cash].map(([c, a]) => (c === '€' ? eur(a) : `${(Math.round(a * 100) / 100).toLocaleString('en-GB')} ${c}`)).join(' + ');
+    const parts = [n.property && `💵 Still to pay at the door: ${door || `${n.property} stay${n.property > 1 ? 's' : ''}`}${door && sum.property && [...cash.keys()].some(c => c !== '€') ? ` (about ${eur(sum.property)})` : ''}`,
+      n.due && `⚠️ Not paid yet${about('due')}`, n.later && `⏳ Charged later${about('later')}`].filter(Boolean);
+    return parts.length ? `<p class="dim owed">${parts.map(esc).join('<br>')}</p>` : '';
+  }
   function bedCard(b, day) {
     const n = nightsOf(b), i = Math.round((Date.parse(day) - Date.parse(b.start)) / 864e5) + 1;
-    const paid = PAID[b.paid] ? `<div class="${b.paid === 'due' ? 'warn' : ''}">${PAID[b.paid]}${b.price && b.paid !== 'paid' ? `: ${esc(b.price.replace(/\d{4,}/, n => Number(n).toLocaleString('en-GB')))}` : ''}</div>` : '';
+    const paid = (PAID[b.paid] ? `<div class="${b.paid === 'due' ? 'warn' : ''}">${PAID[b.paid]}${b.price && b.paid !== 'paid' ? `: ${esc(money(b.price))}` : ''}</div>` : '') +
+      (b.cancel && b.start > day && b.cancel.slice(0, 10) >= day ? `<div class="dim">Free to cancel until ${dayName(b.cancel.slice(0, 10))}${b.cancel.length > 10 ? ` ${b.cancel.slice(11, 16)}` : ''}</div>` : '');
     return `<div class="card"><div>🏨 <b>${esc(b.name || b.type || 'Stay')}</b></div>` +
       `<div class="dim">${esc([b.name && b.type, b.place, n > 1 ? `night ${i} of ${n}` : ''].filter(Boolean).join(' · '))}</div>` +
       (b.address ? `<div>${esc(b.address)}</div>` : '') + paid +
@@ -167,7 +188,7 @@ if (typeof document !== 'undefined') {
     const peek = d => { const x = dayOf(trip, d, today);
       return [...new Set(x.rides.map(r => ICON[r.mode] || '🚌'))].join('') + ` ${esc(x.beds[0]?.place || (x.onBoard ? 'on the way' : x.noBed ? '⚠️ no bed' : ''))}`; };
     const missing = trip.missing.filter(m => m.kind !== 'stay' || m.to >= today);
-    const html = `<p class="dim">${on ? `Day ${total - days.length + 1} of ${total}` : `In ${away} day${away !== 1 ? 's' : ''}, ${total} days`}</p>` +
+    const html = `<p class="dim">${on ? `Day ${total - days.length + 1} of ${total}` : `In ${away} day${away !== 1 ? 's' : ''}, ${total} days`}</p>` + owedLine(trip, today) +
       days.slice(0, 2).map(d => `<section>${heading(d)}${dayHtml(dayOf(trip, d, today), now)}</section>`).join('') +
       (missing.length ? `<section><h2>Still missing</h2><div class="card warnbox"><ul>${missing.map(m => `<li>⚠️ ${esc(m.text)}${m.todo ? ' <small>(has a to-do)</small>' : ''}</li>`).join('')}</ul></div></section>` : '') +
       (days.length > 2 ? `<section><h2>Later</h2>${days.slice(2).map(d => `<details data-day="${d}"><summary><b>${dayName(d)}</b> <span class="dim">${peek(d)}</span></summary><div>${dayHtml(dayOf(trip, d, today), now)}</div></details>`).join('')}</section>` : '');

@@ -136,6 +136,21 @@ function create({ trips, flights, airports, stays, groundTrips, climbs, saved = 
         add('stay', `prep|stay|${t.id}|${g.from}`, `Book a place to stay in ${town}: ${nights} night${nights > 1 ? 's' : ''} from ${dayName(g.from)}`, dayAdd(g.from, -30), { from: g.from, to: g.to, town });
       }
 
+      // two beds for one night still ahead: booked twice, or a booking beside a host. One to cancel, while that is free
+      // (cancel_by: tripmail, from the booking's email). Two bookings of one hotel are two rooms, not one too many;
+      // two places booked on purpose are set aside like the rest
+      const ahead = beds.filter(s => s.end && s.end > s.start && s.end > today), nameOf = s => s.hotel || [s.type, s.provider].filter(Boolean).join(', ') || 'a stay';
+      ahead.forEach((a, i) => ahead.slice(i + 1).forEach(b => {
+        const from = [a.start, b.start, today].sort().pop(), to = a.end < b.end ? a.end : b.end;
+        if (from >= to || (a.hotel && norm(a.hotel).replace(/[^a-z0-9]/g, '') === norm(b.hotel).replace(/[^a-z0-9]/g, ''))) return;
+        const nights = Math.round((Date.parse(to) - Date.parse(from)) / 864e5);
+        const free = [a, b].filter(s => /^\d{4}/.test(s.cancel_by || '') && s.cancel_by.slice(0, 10) >= today).sort((x, y) => x.cancel_by.localeCompare(y.cancel_by))[0];
+        add('double', `prep|double|${Math.min(a.id, b.id)}|${Math.max(a.id, b.id)}`,
+          `Two places for the ${nights > 1 ? `${nights} nights` : 'night'} from ${dayName(from)}: ${nameOf(a)} and ${nameOf(b)}. ` +
+          (free ? `${nameOf(free)} can be cancelled for free until ${dayName(free.cancel_by)}${free.cancel_by.length > 10 ? ` ${free.cancel_by.slice(11, 16)}` : ''}` : 'Cancel one?'),
+          free ? dayAdd(free.cancel_by.slice(0, 10), -2) : today, { from, to, town: a.place });
+      }));
+
       // the way there and back: a trip that starts away from your home airports, or ends away from them
       if (fl.length && !home.has(fl[0].from) && !gt.some(x => x.date <= fl[0].date) && fl[0].date.slice(0, 10) >= today) {
         add('transport', `prep|there|${t.id}`, `How do you get to ${ap[fl[0].from]?.city || fl[0].from}? Nothing booked before flight ${fl[0].flight_number || ''} on ${dayName(fl[0].date)}`,

@@ -167,7 +167,41 @@ function create({ stays, townAt, file, transactions = () => [], dayTowns = () =>
     return payments ? { eur: Math.round(eur), payments } : null;
   }
 
-  return { summary, forTrip, priced };
+  // What is still to pay for the stays and cars of these days that have not begun (today's too): at the door, in each
+  // currency (the cash to have) and in euros on today's rate; what is not paid yet and what will be charged by itself,
+  // in euros. { property: { stays, cash: [{ currency, amount }], eur }, due: { stays, eur }, later: { stays, eur },
+  // unpriced: stays without a price, rough: some not in euros yet (their rate is being looked up) }; null when none
+  function owed(start, end, today = new Date().toISOString().slice(0, 10)) {
+    const r = load(), needed = [], cash = new Map();
+    const out = { property: { stays: 0, cash: [], eur: 0 }, due: { stays: 0, eur: 0 }, later: { stays: 0, eur: 0 }, unpriced: 0, rough: false };
+    for (const s of stays()) {
+      const kind = out[s.paid];
+      if (!kind || typeof kind !== 'object' || !s.start || s.start < today || s.start > end || (s.end || s.start) < start) continue;
+      kind.stays++;
+      const p = parsePrice(s.price);
+      if (!p) { out.unpriced++; continue; }
+      if (s.paid === 'property') cash.set(p.currency, (cash.get(p.currency) || 0) + p.amount);
+      const rate = p.currency === 'EUR' ? 1 : r[key(p.currency, today)];
+      if (rate === undefined) needed.push([p.currency, today]);
+      if (rate) kind.eur += p.amount * rate; else out.rough = true;
+    }
+    fill([...new Map(needed.map(n => [n[0], n])).values()]);
+    if (!(out.property.stays + out.due.stays + out.later.stays)) return null;
+    out.property.cash = [...cash].map(([currency, amount]) => ({ currency, amount: Math.round(amount * 100) / 100 })).sort((a, b) => b.amount - a.amount);
+    for (const k of ['property', 'due', 'later']) out[k].eur = Math.round(out[k].eur);
+    return out;
+  }
+
+  // a price in euros on today's rate (for the Today page, which adds up what is still to pay); null until the rate is known
+  function euros(price, today = new Date().toISOString().slice(0, 10)) {
+    const p = parsePrice(price);
+    if (!p) return null;
+    const rate = p.currency === 'EUR' ? 1 : load()[key(p.currency, today)];
+    if (rate === undefined) fill([[p.currency, today]]);
+    return rate ? Math.round(p.amount * rate * 100) / 100 : null;
+  }
+
+  return { summary, forTrip, priced, owed, euros };
 }
 
 module.exports = { create, parsePrice };

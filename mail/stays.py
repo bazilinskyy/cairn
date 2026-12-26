@@ -26,6 +26,7 @@ class Stay:
     hotel: str = ""    # the hotel's, hostel's or flat's own name, when the email gives it
     address: str = ""  # its street address, when the email gives it
     paid: str = ""     # PAID: whether you still have to pay, when the email says
+    cancel_by: str = ""  # until when cancelling is free, "2027-03-05 23:59" where the stay is; "no": never; "": not said
 
 
 TYPES = [("Hostel", r"hostel|\bdorm|\bbed in\b|capsule"),
@@ -52,27 +53,79 @@ def _something(text):
     return bool(m and re.search(r"[1-9]", m.group()))
 
 
+def _amount(lines, label, reach=2):
+    """The price after a label at the start of a line ("" when none): what follows it on its line, else the next lines,
+    one by one and then joined; so a label with words of its own ("Total paid (1 room)", "Balance Due on 1 March") and
+    an amount split over two lines ("€", "120.00") are both read, and a number in the label is not taken for it."""
+    for i, line in enumerate(lines):
+        m = re.match(rf"(?i)(?:{label})(?!\w)(.*)$", line)
+        if m:
+            found = price(m.group(1))
+            for n in range(1, reach + 1):
+                found = found or price(" ".join(lines[i + 1:i + 1 + n]))
+            return found
+    return ""
+
+
+def _says(text, rx):
+    """Whether a sentence of the text says rx plainly: not one that starts with "if", nor one that says you need not."""
+    return any(re.search(rx, x, re.I) and not re.search(r"(?i)^\W*if\b|\b(?:do(?:es)? ?n.t|no|not) need to\b|\bnot have to\b", x)
+               for x in re.split(r"(?<=[.!?])\s+|\n", text))
+
+
 def _paid_booking(lines):
-    """Booking.com: "Total paid € 0" and "Total scheduled payments", "Total paid € 120", "You'll pay the hotel in the
-    hotel's local currency", "the final payment is handled by the property", "No further payment is required",
-    "You will be charged a prepayment", a "Pay now" button; its older layout says nothing."""
+    """Booking.com: "Total paid € 120"; "Total paid € 0" with "Total scheduled payments € 99"; "You'll pay the hotel in
+    the hotel's local currency", "the final payment is handled by the property"; "You will be charged a prepayment";
+    "No further payment is required"; a "Pay now" button; its older layout says nothing. Money paid decides first
+    (a city tax "paid at the property" on top of it changes nothing); what only may be so ("If you have paid...") never."""
     text = "\n".join(lines)
-    if re.search(r"(?i)no further payment is required", text):
-        return "paid"
-    if re.search(r"(?i)final payment is handled by the property|you.ll pay (?:the (?:hotel|property)|when you stay|at the property)"
-                 r"|pay (?:at|when you arrive at) the property|payment (?:is|will be) (?:collected|taken) by the property", text):
+    total, later = _amount(lines, r"Total paid"), _amount(lines, r"Total scheduled payments")
+    if _something(total):
+        return "later" if _something(later) else "paid"  # a part paid and the rest charged later, or all of it
+    if _says(text, r"final payment is handled by the property|you.ll pay (?:the (?:hotel|property)|when you stay|at the property)"
+                   r"|pay (?:at|when you arrive at) the property|payment (?:is|will be) (?:collected|taken) by the property"):
         return "property"
-    total = _after(lines, r"Total paid")
-    if total:
-        later = _after(lines, r"Total scheduled payments")
-        if _something(total):
-            return "later" if _something(later) else "paid"  # a part paid, the rest charged later
-        return "later" if later or re.search(r"(?i)scheduled payment", text) else "due"
-    if re.search(r"(?i)you will be charged a prepayment", text):
+    charged = _something(later) or _says(text, r"you will be charged a prepayment")
+    if total:  # "Total paid € 0"
+        return "later" if charged else "due"
+    if charged:
         return "later"
-    if any(re.match(r"(?i)pay now", l) for l in lines):  # its button, with nothing said paid
+    if _says(text, r"no further payment is required"):
+        return "paid"
+    if any(re.match(r"(?i)pay now\b", l) for l in lines):  # its button, with nothing said paid
         return "due"
     return ""
+
+
+def _moment(text, hint):
+    """A day and, when given, a time in text ("5 March 2027 23:59", "December 5, 2026 11:59 PM", "3:00 PM on Jul 12"):
+    "2027-03-05 23:59", the day alone without a time, "" without a day."""
+    t = re.search(r"\b(\d{1,2}):(\d\d)(?:\s*([AaPp])\.?[Mm]\b)?", text)
+    d = _date(text[:t.start()] + " " + text[t.end():] if t else text, hint)
+    if not d:
+        return ""
+    if not t:
+        return d.isoformat()
+    hour = int(t.group(1)) % 12 + (12 if t.group(3).lower() == "p" else 0) if t.group(3) else int(t.group(1))
+    return f"{d.isoformat()} {hour:02d}:{t.group(2)}"
+
+
+def _cancel_by(lines, hint):
+    """Until when cancelling costs nothing, in the property's time (Stay.cancel_by). Booking.com: "You can cancel for
+    FREE until 5 March 2027 23:59 [EET]", or its table of costs ("until 5 March 2027 23:59:" then "€ 0"; "Until 23:59
+    on March 5, 2027" then "FREE"); Airbnb: "Free cancellation before 3:00 PM on Jul 12". "This booking is
+    non-refundable": "no". A row of the table whose cost is not nothing is not it."""
+    for i, line in enumerate(lines):
+        m = re.match(r"(?i)(you can cancel for free until|free cancellation (?:before|until)|until)\s+(.+)", line)
+        when = m and _moment(m.group(2), hint)
+        if not when:
+            continue
+        if m.group(1).lower() == "until":  # the table's row: free only when the cost under it is nothing
+            cost = lines[i + 1] if i + 1 < len(lines) else ""
+            if not (re.fullmatch(r"(?i)free", cost) or (price(cost) and not _something(price(cost)))):
+                continue
+        return when
+    return "no" if re.search(r"(?i)\bthis (?:booking|reservation) is non-refundable", "\n".join(lines)) else ""
 
 
 def type_of(*texts):
@@ -195,7 +248,7 @@ def _booking(subject, lines, html, received):
     return Stay("booking", "stay", **common, type=type_of(name, room), hotel=_name(name), address=_street(address, place),
                 price=price(_after(lines, r"Total price") or _after(lines, r"You paid") or _after(lines, r"Price")),
                 link=_link(html, r"^(?:Modify your booking|See confirmation online)", r"booking\.com/(?:tpi_)?confirmation"),
-                paid=_paid_booking(lines))
+                paid=_paid_booking(lines), cancel_by=_cancel_by(lines, received))
 
 
 def _airbnb(subject, lines, html, received):
@@ -227,7 +280,9 @@ def _airbnb(subject, lines, html, received):
                 type=type_of(next((l for l in lines if re.search(r"(?i)hosted by", l)), "")),
                 price=price(_after(lines, r"Total \(\w+\)") or _after(lines, r"Balance due(?: \(\w+\))?") or _after(lines, r"Amount paid")),
                 # Airbnb takes the whole price when you book, or a part now and the rest by itself on a day it gives
-                paid="later" if _something(_after(lines, r"Balance due(?: \(\w+\))?")) else "paid", **common)
+                paid="later" if _something(_amount(lines, r"Balance due")) else
+                "paid" if _something(_amount(lines, r"Amount paid") or _amount(lines, r"Total \(\w+\)")) else "",
+                cancel_by=_cancel_by(lines, received), **common)
 
 
 def _discovercars(subject, lines, html, received):
@@ -487,7 +542,7 @@ def _hostelworld(subject, lines, html, received):
         return Stay("cancel", "stay", **common)
     named = next((n for n, rx in TYPES if re.search(rx, name, re.I)), "Hostel")  # a hostel unless its name says otherwise
     # Hostelworld takes a deposit; the rest you pay at the hostel
-    due = _after(lines, r"Balance (?:Due|Payable)|Te betalen bij aankomst|Amount due on arrival")
+    due = _amount(lines, r"Balance (?:Due|Payable)|Te betalen bij aankomst|Amount due on arrival")
     return Stay("booking", "stay", **common, type=named, hotel=_name(name), address=address,
                 price=price(_after(lines, r"Total Cost|Totaalbedrag|TOTAL \(taxes included\)|Total(?!\s*Paid)")),
                 paid="property" if _something(due) else "")

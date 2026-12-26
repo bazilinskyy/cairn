@@ -9,10 +9,33 @@ let tripList = null, tripShown = null, tripMap = null;
 // Whether a stay is paid, as its booking email said (tripmail: mail/stays.py PAID); the words carry it, not a colour
 const PAID = { paid: ['✅', 'Paid'], property: ['💵', 'Pay at the property'], later: ['⏳', 'Charged later'], due: ['⚠️', 'Not paid yet'] };
 const todayStr = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
+// "773760 VND" as 773,760 VND
+const money = p => String(p == null ? '' : p).replace(/\d{4,}/, n => Number(n).toLocaleString('en-GB'));
+// A stay's cell of the Paid column. After a stay only "paid" still says something; a host is not paid. One not over
+// has a list: what the booking's email said, or what you say (kept when a later email says otherwise, until you give
+// the email its word back); under it the price still to pay, and until when cancelling is free
 function paidCell(s) {
-  const p = PAID[s.paid], over = (s.end || s.start) < todayStr();
-  if (!p || (over && s.paid !== 'paid')) return over || s.what === 'car' ? '' : '<small>Not known</small>';  // after a stay only "paid" still says something
-  return `${p[0]} ${p[1]}${s.price ? `<small>${escapeHTML(s.price.replace(/\d{4,}/, n => Number(n).toLocaleString('en-GB')))}</small>` : ''}`;  // 773,760 VND
+  const p = PAID[s.paid], today = todayStr();
+  if (s.hosted) return '';
+  if ((s.end || s.start) < today) return s.paid === 'paid' ? `${p[0]} ${p[1]}` : '';
+  const yours = s.paid_by === 'you';
+  const pick = `<select class="paid-pick" data-stay="${s.id}" aria-label="Whether it is paid" title="${yours ? 'Set by you' : p ? 'As the booking email says' : 'The booking email does not say'}: change it here">` +
+    (yours ? '<option value="">↩ As the email says</option>' : p ? '' : '<option value="" selected>Not known</option>') +
+    Object.entries(PAID).map(([k, v]) => `<option value="${k}"${k === s.paid ? ' selected' : ''}>${v[0]} ${v[1]}</option>`).join('') + '</select>';
+  const free = /^\d{4}/.test(s.cancel_by || '') && s.cancel_by.slice(0, 10) >= today && s.start >= today;
+  return pick + (s.price && p && s.paid !== 'paid' ? `<small>${escapeHTML(money(s.price))}</small>` : '') + (yours ? '<small>set by you</small>' : '') +
+    (free ? `<small>Free to cancel until ${fmtDayName(s.cancel_by)}${s.cancel_by.length > 10 ? ` ${s.cancel_by.slice(11, 16)}` : ''}</small>` : '');
+}
+// what is still to pay for a trip's stays from today on (spending.js owed): at the door in each currency, the rest in euros
+function owedNote(o) {
+  if (!o) return '';
+  const eur = n => `€${n.toLocaleString('en-GB')}`, about = k => (o[k].eur ? `about ${eur(o[k].eur)}` : plural(o[k].stays, 'stay'));
+  const plural = (n, w) => `${n} ${w}${n !== 1 ? 's' : ''}`;
+  const cash = o.property.cash.map(c => (c.currency === 'EUR' ? eur(c.amount) : `${c.amount.toLocaleString('en-GB')} ${c.currency}`)).join(' + ');
+  const parts = [o.property.stays && `💵 at the door ${cash || plural(o.property.stays, 'stay')}${cash && o.property.eur && o.property.cash.some(c => c.currency !== 'EUR') ? ` (about ${eur(o.property.eur)})` : ''}`,
+    o.due.stays && `⚠️ not paid yet ${about('due')}`, o.later.stays && `⏳ charged later ${about('later')}`].filter(Boolean);
+  return `<p class="sp-note owed">Still to pay for the stays from today on: ${parts.join(' · ')}.` +
+    `${o.unpriced ? ` ${plural(o.unpriced, 'stay')} without a price not counted.` : ''}${o.rough ? ' Some not in euros yet.' : ''} Euros on today's rate.</p>`;
 }
 const paidNote = s => (PAID[s.paid] ? ` · ${PAID[s.paid][0]} ${PAID[s.paid][1]}` : '');
 
@@ -321,12 +344,12 @@ function renderTrip() {
     'Weather on rides: Open-Meteo\'s history at the start, over the ride\'s hours. Sleep, heart: from Garmin, the night before that day and the day\'s resting heart rate.', 'glance');
   if (d.towns.length) html += section('Towns', `<p>${d.towns.map(c => `${flagOf(c.country)}${city(c)} <small>${plural(c.days, 'day')}</small>`).join(' · ')}</p>`);
   if (stays.length || cars.length) {
-    // whether you still pay (tripmail reads it from the booking email): only for stays not over
-    const paidCol = d.stays.some(s => s.paid || (s.end || s.start) >= todayStr());
+    // whether you still pay (tripmail reads it from the booking email, or you say): only when a row has something
+    const paidCol = d.stays.some(s => paidCell(s));
     html += section('Stays and rental cars', table(['When', 'Nights', 'Where', 'Booked', ...(paidCol ? ['Paid'] : [])], d.stays.map(s =>
       `<tr><th>${s.what === 'car' ? rentalIcon(s) : '🏨'} ${tripRange(s.start, s.end)}</th><td>${nights(s)}${awayNote(s)}</td>` +
       `<td><b>${escapeHTML(s.hotel || s.type || (s.what === 'car' ? rentalName(s) : 'Stay'))}</b><small>${escapeHTML(s.place || '')}</small></td>` +
-      `<td>${escapeHTML(s.provider || '')}</td>${paidCol ? `<td>${paidCell(s)}</td>` : ''}</tr>`)));
+      `<td>${escapeHTML(s.provider || '')}</td>${paidCol ? `<td>${paidCell(s)}</td>` : ''}</tr>`)) + owedNote(d.owed));
   }
   if (d.flights.length) {
     html += section('Flights', table(['When', 'Flight', 'Route', DU()], d.flights.map(f =>
@@ -357,6 +380,13 @@ function renderTrip() {
   }
   if (d.end >= new Date().toISOString().slice(0, 10)) html = '<div id="trip-prep"></div>' + html;  // a coming trip: getting ready first
   document.getElementById('trip-body').innerHTML = html;
+  // whether a stay is paid, said by hand: kept, and the page drawn again with it
+  document.querySelectorAll('#trip-body .paid-pick').forEach(pick => pick.addEventListener('change', async () => {
+    const r = await fetch(`/api/stays/${pick.dataset.stay}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paid: pick.value }) }).catch(() => null);
+    if (!r || !r.ok) return toast('Not saved', 'error');
+    const again = await fetch(`/api/trips/${d.id}`).then(x => (x.ok ? x.json() : null)).catch(() => null);
+    if (again && tripShown?.id === d.id) { tripShown = again; renderTrip(); }
+  }));
   if (document.getElementById('trip-prep')) renderTripPrep(d.id);
   hookLinks('trip-body');
   paginateTables('trip-body');

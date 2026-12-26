@@ -473,6 +473,9 @@
     .prep-more > .prep-list { margin: 0; }
     @media (max-width: 480px) { .prep-day { grid-template-columns: 70px 1fr; gap: 8px; } }
     .prep-missing { color: var(--text); }
+    select.paid-pick { background: transparent; color: inherit; font: inherit; border: 1px solid transparent; border-radius: 6px; padding: 2px 4px; margin-left: -5px; max-width: 100%; cursor: pointer; }
+    select.paid-pick:hover, select.paid-pick:focus { border-color: var(--border); }
+    select.paid-pick option { color: #111; background: #fff; }
     .prep-missing a { color: var(--accent); margin-left: 6px; }
     .prep-missing .btn { padding: 2px 8px; font-size: 11px; margin-left: 4px; }
     .prep-bad { color: #ef5350; font-size: 11px; margin-left: 6px; }

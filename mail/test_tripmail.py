@@ -418,6 +418,47 @@ def test_extras_keep_todos_blocks_and_banners_in_step():
     assert len(todos.items) == 1 and len(blocks.items) == 1 and banners.items == {}
 
 
+def test_two_bookings_for_one_night_give_a_todo():
+    row = lambda code, start, end, **more: {"what": "stay", "provider": "Booking.com", "code": code, "place": "Testville", "start": start, "end": end, **more}
+    state = {"stays": {"1": row("1", "2026-11-10", "2026-11-13", hotel="Elm House", cancel_by="2026-11-08 23:59", price="90€"),
+                       "2": row("2", "2026-11-12", "2026-11-14", hotel="Oak Lodge", cancel_by="no"),
+                       "3": row("3", "2026-11-14", "2026-11-15"),            # the day one ends another may begin
+                       "4": row("4", "2026-11-12", "2026-11-13", cancelled=True),
+                       "6": row("6", "2026-11-10", "2026-11-12", hotel="ELM House "),  # a second room of the first: no double
+                       "5": {**row("5", "2026-11-10", "2026-11-14"), "what": "car"}}}
+    now = tripmail.datetime(2026, 10, 22, 8, 0)
+    todo = tripmail.double_todos(state, now)
+    assert list(todo) == ["double:1+2"], todo
+    spec = todo["double:1+2"]
+    assert (spec["title"], spec["when"], spec["due"]) == ("cancel one of two bookings for 2026-11-12 in Testville", "2026-11-06", "2026-11-08")
+    assert "Elm House (Booking.com, 2026-11-10 to 2026-11-13, 90€; free to cancel until 2026-11-08 23:59)" in spec["notes"]
+    assert "Oak Lodge (Booking.com, 2026-11-12 to 2026-11-14; not free to cancel)" in spec["notes"]
+    # with no day it is free until: today, and due the day before the shared night; past its night, nothing
+    del state["stays"]["1"]["cancel_by"]
+    assert [(s["when"], s["due"]) for s in tripmail.double_todos(state, now).values()] == [("2026-11-09", "2026-11-11")]
+    assert tripmail.double_todos(state, tripmail.datetime(2026, 11, 13, 9, 0)) == {}
+    todos, blocks, banners = Store(), Store(), Store()  # kept in step with the rest: made once, gone when one is cancelled
+    tripmail.run_extras(state, todos, blocks, banners, test_parse.airports(), now, ["AMS"])
+    tripmail.run_extras(state, todos, blocks, banners, test_parse.airports(), now, ["AMS"])
+    assert todos.calls == ["create"]
+    state["stays"]["2"]["cancelled"] = True
+    tripmail.run_extras(state, todos, blocks, banners, test_parse.airports(), now, ["AMS"])
+    assert todos.calls == ["create", "remove"] and todos.items == {}
+
+
+def test_coming_bookings_set_beside_cairn():
+    state = {"stays": {"1": {"what": "stay", "code": "1", "place": "Testville", "start": "2026-11-10", "end": "2026-11-13"},
+                       "2": {"what": "stay", "code": "2", "place": "Elmtown", "start": "2026-11-13", "end": "2026-11-14"},
+                       "3": {"what": "stay", "code": "3", "place": "Oakham", "start": "2026-11-14", "end": "2026-11-15"},
+                       "4": {"what": "stay", "code": "4", "place": "Gone", "start": "2026-11-15", "end": "2026-11-16", "cancelled": True},
+                       "5": {"what": "stay", "code": "5", "place": "Before", "start": "2026-10-01", "end": "2026-10-02"}}}
+    cairn = [{"code": "1", "start": "2026-11-10", "end": "2026-11-12"}, {"code": "3", "start": "2026-11-14", "end": "2026-11-15"},
+             {"code": "drive-1", "what": "stay", "start": "2026-11-13", "end": "2026-11-14"}]
+    assert tripmail.stays_beside_cairn(state, cairn, "2026-10-22") == [
+        "Cairn has the stay in Testville 2026-11-10..2026-11-13 as 2026-11-10..2026-11-12",
+        "Cairn has no stay in Elmtown 2026-11-13..2026-11-14 under its booking code: one of the same days is there"]
+
+
 def test_extras_skipped_banner_and_past_items():
     ap = test_parse.airports()
     state = {"seen": {"KL1234@2026-11-16": seen_row("KL1234", "AMS", "LIS", "2026-11-16T16:10:00", "2026-11-16T17:55:00"),

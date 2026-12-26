@@ -14,8 +14,10 @@ const fs = require('fs');
 
 const RADIUS_M = 3500;           // what is around: walking distance from the middle of where you stay
 const KEEP_MS = 120 * 864e5;     // a place's sights are looked up again after this long
+const EMPTY_MS = 864e5;          // and after this long where none were found: that may have been an answer cut off
 const RETRY_MS = 6 * 3600e3;     // a lookup that failed: again after this long
 const DOOR_KM = 10;              // an address found further than this from the stay's town is someone else's street
+const DAYS_KEPT = 200;           // what was suggested on a day is kept this many days
 const AHEAD_DAYS = 60;           // stays starting within this many days are looked up ahead
 const WIKIDATA = 'https://www.wikidata.org/w/api.php';
 const PHOTON = 'https://photon.komoot.io/api/';
@@ -62,6 +64,11 @@ function question([lat, lon], r = RADIUS_M) {
 
 const norm = s => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9\p{L}]+/gu, ' ').trim();
 const round = x => +(+x).toFixed(5);
+const SAME_M = 300;  // two of one name this close are one place, whatever their kinds (a castle, and the sight of that name)
+const metres = (a, b) => {  // good enough for places side by side
+  const east = (((b[1] - a[1] + 540) % 360) - 180) * Math.cos(a[0] * Math.PI / 180);
+  return Math.hypot(b[0] - a[0], east) * 111195;
+};
 
 // Overpass' elements as places to see: one per name (a temple drawn as a building and as its grounds), the English
 // name when it has one. links: Wikidata id -> { n: the languages Wikipedia has it in, d: its English description }
@@ -74,8 +81,9 @@ function sightsOf(elements, links = {}) {
     const q = /^Q\d+$/.test(t.wikidata || '') ? t.wikidata : '', w = links[q] || {};
     if (!q && k.base < 2) continue;
     const s = { name, kind: k.kind, at: at.map(round), score: k.base + (q ? 2 : 0) + 3 * Math.log2(1 + (w.n || 0)), indoor: k.indoor, ...(w.d ? { about: w.d } : {}) };
-    const key = q || norm(name), had = seen.get(key);
-    if (had) { if (s.score > had.score) Object.assign(had, s); continue; }
+    const key = q || norm(name) || name;
+    const had = seen.get(key) || out.find(o => norm(o.name) && norm(o.name) === norm(name) && metres(o.at, s.at) <= SAME_M);
+    if (had) { seen.set(key, had); if (s.score > had.score) Object.assign(had, s); continue; }
     seen.set(key, s);
     out.push(s);
   }
@@ -85,13 +93,16 @@ function sightsOf(elements, links = {}) {
 const centreOf = at => [+(+at[0]).toFixed(2), +(+at[1]).toFixed(2)];  // about a kilometre: the question never says where the bed is
 const keyOf = at => centreOf(at).join(',');
 
+// an address on the map: a house, a street or a building, not the town or district Photon gives when it does not know the street
+const isDoor = p => ['house', 'street'].includes(p?.type) || p?.osm_key === 'building';
+
 const walkKey = pts => pts.map(p => p.map(x => (+x).toFixed(4)).join(',')).join(';');
 
 // file: where it is all kept; getJSON(url): a JSON answer, paced per service (ground.js); overpass(q): Overpass' answer;
 // simplify(points): fewer points on the same line
 function create({ file, getJSON, overpass, km, simplify = p => p, log = console.log, now = () => Date.now() }) {
-  let kept = { places: {}, doors: {}, walks: {} };
-  try { kept = { places: {}, doors: {}, walks: {}, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (_) {}
+  let kept = { places: {}, doors: {}, walks: {}, days: {} };
+  try { kept = { places: {}, doors: {}, walks: {}, days: {}, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (_) {}
   const save = () => { const tmp = `${file}.tmp`; fs.writeFileSync(tmp, JSON.stringify(kept)); fs.renameSync(tmp, file); };
 
   // what is kept around a stay: the sights (null while not looked up), and where to start from
@@ -105,7 +116,8 @@ function create({ file, getJSON, overpass, km, simplify = p => p, log = console.
   }
 
   async function lookUpPlace(at) {
-    const elements = (await overpass(question(centreOf(at)))).elements || [];
+    const { elements, remark } = await overpass(question(centreOf(at)));
+    if (remark || !Array.isArray(elements)) throw new Error(`the sights came cut off: ${remark || 'no list in the answer'}`);
     const ids = [...new Set(elements.map(e => e.tags?.wikidata).filter(q => /^Q\d+$/.test(q || '')))];
     const links = {};
     for (let i = 0; i < ids.length; i += 50) {
@@ -121,13 +133,23 @@ function create({ file, getJSON, overpass, km, simplify = p => p, log = console.
     const near = [stay.lat, stay.lon];
     const p = new URLSearchParams({ q: stay.address, limit: '5', lat: near[0], lon: near[1], zoom: '14', location_bias_scale: '0.3' });
     const d = await getJSON(`${PHOTON}?${p}`);
-    const hit = (d.features || []).map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]]).find(at => km(at, near) <= DOOR_KM);
-    return hit ? hit.map(round) : null;
+    const hit = (d.features || []).filter(f => isDoor(f.properties)).map(f => ({ at: [f.geometry.coordinates[1], f.geometry.coordinates[0]].map(round), type: f.properties.type || 'building' }))
+      .find(h => km(h.at, near) <= DOOR_KM);
+    return hit || { at: null, type: '' };
   }
 
-  // every stay starting within AHEAD_DAYS that is not over: its sights and its door, the ones not kept yet; one at a
-  // time, a failed one again after RETRY_MS; while Overpass is down, the pass stops and the next one goes on
+  // when to look again: a place never looked up, or whose list is old; after a failure not before RETRY_MS. A failed one
+  // keeps the list it had (tried: when it failed; without a list, the older entries have that in at)
+  const placeDue = p => !p || (now() - (p.tried ?? (p.list ? 0 : p.at)) >= RETRY_MS &&
+    (!p.list || now() - p.at >= (p.list.length ? KEEP_MS : EMPTY_MS)));
+  // a door kept without its type is from before towns and districts were turned away: looked up once more
+  const doorDue = d => !d || (!(d.found && d.type != null) && !(now() - d.tried < RETRY_MS));
+
+  // every stay starting within AHEAD_DAYS that is not over: its door, then the sights around that, the ones not kept
+  // yet; one at a time, a failed one again after RETRY_MS; while Overpass is down, only the doors, and the next pass
+  // goes on with the sights
   let running = null;
+  const stuck = new Set();  // places Overpass went away on: last in the next pass, so one it cannot answer never holds up the rest
   function prefetch(stays, today = new Date(now()).toISOString().slice(0, 10)) {
     if (running) return running;
     const until = new Date(Date.parse(today) + AHEAD_DAYS * 864e5).toISOString().slice(0, 10);
@@ -135,23 +157,29 @@ function create({ file, getJSON, overpass, km, simplify = p => p, log = console.
     running = (async () => {
       let places = 0, doors = 0;
       for (const s of coming) {
-        const k = keyOf([s.lat, s.lon]), had = kept.places[k];
-        if (!(had && (had.list ? now() - had.at < KEEP_MS : now() - had.at < RETRY_MS))) {
-          try { kept.places[k] = { at: now(), list: await lookUpPlace([s.lat, s.lon]) }; places++; }
-          catch (e) {
-            if (/down until|resting/.test(e.message)) { log(`[sights] paused: ${e.message}`); break; }  // a service away: the next pass goes on
-            kept.places[k] = { at: now(), failed: e.message }; log(`[sights] ${s.place || k}: ${e.message}`);
+        if (s.spot === 'hotel' || !s.address) continue;
+        const dk = doorKey(s), had = kept.doors[dk];
+        if (!doorDue(had)) continue;
+        try { kept.doors[dk] = { ...await lookUpDoor(s), found: true, when: now() }; doors++; }
+        catch (e) { kept.doors[dk] = { at: null, when: now(), ...had, tried: now() }; log(`[sights] address of a stay in ${s.place || '?'}: ${e.message}`); }
+        save();
+      }
+      const around = coming.map(s => { const at = door(s)?.at || [s.lat, s.lon]; return { s, at, k: keyOf(at) }; });
+      for (const { s, at, k } of [...around.filter(x => !stuck.has(x.k)), ...around.filter(x => stuck.has(x.k))]) {
+        const had = kept.places[k];
+        if (!placeDue(had)) continue;
+        try { kept.places[k] = { at: now(), list: await lookUpPlace(at) }; places++; stuck.delete(k); }
+        catch (e) {
+          if (/^overpass:|down until|resting/.test(e.message)) {  // a service away, not this place's fault: the next pass goes on
+            if (/^overpass:/.test(e.message) && !/down until/.test(e.message)) stuck.add(k);
+            log(`[sights] paused: ${e.message}`);
+            break;
           }
-          save();
+          kept.places[k] = { ...had, tried: now(), failed: e.message };
+          if (!had) kept.places[k].at = now();
+          log(`[sights] ${s.place || k}: ${e.message}`);
         }
-        if (s.spot !== 'hotel' && s.address) {
-          const dk = doorKey(s), d = kept.doors[dk];
-          if (!(d && (d.found || now() - d.when < RETRY_MS))) {
-            try { const at = await lookUpDoor(s); kept.doors[dk] = { at, found: true, when: now() }; doors++; }
-            catch (e) { kept.doors[dk] = { at: null, when: now() }; log(`[sights] address of a stay in ${s.place || '?'}: ${e.message}`); }
-            save();
-          }
-        }
+        save();
       }
       if (places || doors) log(`[sights] looked up ${places} place${places !== 1 ? 's' : ''} and ${doors} address${doors !== 1 ? 'es' : ''} of coming stays`);
     })().finally(() => { running = null; });
@@ -188,7 +216,23 @@ function create({ file, getJSON, overpass, km, simplify = p => p, log = console.
     return walking;
   }
 
-  return { near, door, prefetch, walk, prefetchWalks };
+  // what was suggested on each day of a stay, for itinerary.js: the forecast has no days gone by, so a rainy one planned
+  // again would come out as a dry one, and the days after it with it. { stops, wet, part, on: the day it was planned }
+  const dayKey = (d, stay) => `${d}|${keyOf([stay.lat, stay.lon])}`;
+  const days = {
+    today: () => new Date(now()).toISOString().slice(0, 10),  // as the forecast's first day (prep.js)
+    get: (d, stay) => kept.days[dayKey(d, stay)] || null,
+    put(d, stay, day) {
+      const k = dayKey(d, stay);
+      if (JSON.stringify(kept.days[k]) === JSON.stringify(day)) return;
+      kept.days[k] = day;
+      const old = new Date(now() - DAYS_KEPT * 864e5).toISOString().slice(0, 10);
+      for (const x of Object.keys(kept.days)) if (x.slice(0, 10) < old) delete kept.days[x];
+      try { save(); } catch (e) { log(`[sights] ${e.message}`); }  // the page does without
+    }
+  };
+
+  return { near, door, days, prefetch, walk, prefetchWalks };
 }
 
-module.exports = { create, sightsOf, kindOf, question, centreOf, walkKey };
+module.exports = { create, sightsOf, kindOf, question, centreOf, walkKey, norm };

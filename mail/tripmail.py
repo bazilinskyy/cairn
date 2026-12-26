@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
@@ -731,7 +732,7 @@ def sync_stays(state, con, dry=False):
                 s["contrail"] = [None, "cancelled"]  # done: not asked again
             continue
         body = {k: s.get(k) or "" for k in STAY_FIELDS}
-        for k in ("address", "paid"):  # only when known: the stays sent without one are not all sent again
+        for k in ("address", "paid", "cancel_by"):  # only when known: the stays sent without one are not all sent again
             if s.get(k):
                 body[k] = s[k]
         signature = json.dumps(body, sort_keys=True)
@@ -948,6 +949,37 @@ def apply_flown(state, cal, con, airports):
         e["flown"] = [f"{leg.dep_local:%Y-%m-%dT%H:%M}", f"{leg.arr_local:%Y-%m-%dT%H:%M}"]
 
 
+def double_todos(state, now):
+    """{"double:" + the two codes: spec}: a to-do for two bookings (state["stays"], not cancelled) that share a night
+    still ahead: one to cancel (two bookings of one hotel are two rooms: none). Scheduled two days before the first of them stops being free to cancel (cancel_by, in
+    the property's time) and due that day; without such a day, today and due the day before the first night."""
+    today = now.date().isoformat()
+    rows = sorted((r for r in state.get("stays", {}).values() if r.get("what") == "stay" and not r.get("cancelled")
+                   and r.get("code") and r.get("start") and (r.get("end") or "") > max(r["start"], today)),
+                  key=lambda r: (r["start"], r["code"]))
+    name = lambda r: r.get("hotel") or " ".join(x for x in (r.get("type"), "in", r.get("place")) if x) or r.get("provider") or "a stay"
+    same = lambda s: re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", s).lower())
+    out = {}
+    for i, a in enumerate(rows):
+        for b in rows[i + 1:]:
+            first, last = max(a["start"], b["start"], today), min(a["end"], b["end"])
+            if first >= last or (a.get("hotel") and same(a["hotel"]) == same(b.get("hotel") or "")):
+                continue  # no night shared, or two rooms of one hotel
+            free = sorted((r for r in (a, b) if re.match(r"\d{4}-", r.get("cancel_by") or "") and r["cancel_by"][:10] >= today),
+                          key=lambda r: r["cancel_by"])
+            due = free[0]["cancel_by"][:10] if free else max(today, (date.fromisoformat(first) - timedelta(days=1)).isoformat())
+            when = max(today, (date.fromisoformat(due) - timedelta(days=2)).isoformat())
+            lines = [f"{name(r)} ({r.get('provider') or 'booked'}, {r['start']} to {r['end']}"
+                     + (f", {r['price']}" if r.get("price") else "")
+                     + (f"; free to cancel until {r['cancel_by']}" if re.match(r"\d{4}-", r.get("cancel_by") or "") else
+                        "; not free to cancel" if r.get("cancel_by") == "no" else "") + ")"
+                     + (f"\n{r['link']}" if r.get("link") else "") for r in (a, b)]
+            out[f"double:{a['code']}+{b['code']}"] = {
+                "title": f"cancel one of two bookings for {max(a['start'], b['start'])}" + (f" in {a['place']}" if a.get("place") and a.get("place") == b.get("place") else ""),
+                "when": when, "due": due, "notes": "Two bookings share a night:\n" + "\n".join(lines)}
+    return out
+
+
 def claim_todos(state, airports, carriers, airlines):
     """{"claim:..." : spec}: a to-do for each journey (or flight leaving Vietnam) that gives a right to compensation
     (claims.py), scheduled the day its landing was known. The time first booked comes from the leg tripmail made."""
@@ -969,7 +1001,8 @@ def claim_todos(state, airports, carriers, airlines):
 def run_extras(state, todos, blocks, banners, airports, now, home, work_tz="Europe/Amsterdam", forms=True, claimed=None):
     """Keep a check-in to-do per journey of a booking (before its first flight) in state["seen"], an arrival-form
     to-do per flight into a country that wants one (entry.py), the compensation to-dos in claimed, a busy block per future flight or ground leg
-    (state["ground"]) in working hours on a day without an all-day "Busy" event, and a banner per trip, in step. Items that are past are forgotten, never changed."""
+    (state["ground"]) in working hours on a day without an all-day "Busy" event, a to-do for two bookings that share a night
+    (double_todos), and a banner per trip, in step. Items that are past are forgotten, never changed."""
     seen, ground = state.setdefault("seen", {}), state.setdefault("ground", {})
     oldest = (now.date() - timedelta(days=30)).isoformat()
     for reg in (seen, ground):
@@ -982,6 +1015,7 @@ def run_extras(state, todos, blocks, banners, airports, now, home, work_tz="Euro
     if forms:
         todos_wanted.update(entry_todos(known, airports, now, home))
     todos_wanted.update(claimed or {})
+    todos_wanted.update(double_todos(state, now))
     want = {"todos": todos_wanted,
             "blocks": {k: [t.isoformat() for t in b] for k, r in rides.items()
                        for b in [plan.block(r, airports)] if plan.in_work_hours(*b, work_tz) and not blocks.busy_all_day(*b)},
@@ -1444,6 +1478,56 @@ def run(args, cfg, sec):
     return alerts
 
 
+STAYS_QUERY = ("from:booking.com OR from:airbnb.com OR from:hostelworld.com OR from:trip.com OR from:hotels.com OR "
+               "from:expediamail.com OR from:expedia.com OR from:discovercars.com OR from:vipcars.com OR rentalcars OR "
+               "from:couchsurfing.com OR from:bewelcome.org")
+
+
+def reread_stays(args, cfg, sec):
+    """`tripmail.py stays --days N`: the booking mail of the last N days read again for the stays and rental cars alone
+    (what a newer tripmail reads from them: whether one is paid, until when it is free to cancel, an address), kept and
+    sent to Cairn; nothing else of a run (no calendar, to-dos, docs or alerts), so it needs no calendar access and runs
+    from any shell. Then what Cairn has is set beside what the mail says: a coming booking Cairn lacks, or has with
+    other days. With --dry-run nothing is kept or sent."""
+    state = load_state()
+    work = json.loads(json.dumps(state)) if args.dry_run else state
+    days = min(args.days, 400) if args.days != 6000 else 120
+    messages = fetch_new(cfg, sec, {}, since_days=days, query=args.query or STAYS_QUERY)
+    log(f"stays: {len(messages)} message(s) of the last {days} days")
+    before = json.dumps(work.get("stays", {}), sort_keys=True)
+    for uid, msg in messages:
+        s = msg is not None and stays.parse_email(msg)
+        if s and not isinstance(s, list):
+            note_stay(work, s, now())
+    changed = json.dumps(work.get("stays", {}), sort_keys=True) != before
+    con = CairnHTTP(cfg.get("cairn_url") or cfg.get("contrail_url", "http://127.0.0.1:3000"), *load_reference(cfg)[:2])
+    sync_stays(work, con, args.dry_run)
+    if not args.dry_run:
+        save_state(work)
+    for line in stays_beside_cairn(work, con.stays(), now().date().isoformat()):
+        log(line)
+    log(f"stays: {'changed' if changed else 'nothing new'}{' (dry run: nothing kept or sent)' if args.dry_run else ''}")
+
+
+def stays_beside_cairn(state, in_cairn, today):
+    """What to tell about the coming bookings in state["stays"] that Cairn (its stays) does not show as the mail has
+    them: one it lacks (deleted there, or never sent), one with other days; the place and days only, never a code."""
+    by_code = {t.get("code"): t for t in in_cairn if t.get("code")}
+    out = []
+    for r in sorted(state.get("stays", {}).values(), key=lambda r: r.get("start") or ""):
+        if r.get("cancelled") or not r.get("start") or (r.get("end") or r["start"]) < today:
+            continue
+        what = f"{r.get('what', 'stay')} in {r.get('place') or '?'} {r['start']}..{r.get('end') or ''}"
+        t = by_code.get(r.get("code"))
+        if not t:
+            same_days = [x for x in in_cairn if x.get("what", "stay") == r.get("what", "stay") and x.get("start") == r["start"]
+                         and (x.get("end") or "") == (r.get("end") or "")]
+            out.append(f"Cairn has no {what} under its booking code" + (": one of the same days is there" if same_days else ""))
+        elif (t.get("start"), t.get("end") or "") != (r["start"], r.get("end") or ""):
+            out.append(f"Cairn has the {what} as {t.get('start')}..{t.get('end') or ''}")
+    return out
+
+
 # Senders and words of the stays, rental cars and tickets of the past (tripmail's own query is about flights)
 HISTORY_QUERY = ("from:booking.com OR from:airbnb.com OR from:hostelworld.com OR from:trip.com OR from:hotels.com OR "
                  "from:expediamail.com OR from:expedia.com OR from:discovercars.com OR from:vipcars.com OR "
@@ -1540,8 +1624,9 @@ def dump_events(args, cfg):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", nargs="?", choices=["run", "calendars", "history", "events"], default="run")
-    p.add_argument("--days", type=int, default=6000, metavar="N", help="history: how far back to read (default 6000)")
+    p.add_argument("command", nargs="?", choices=["run", "calendars", "history", "events", "stays"], default="run")
+    p.add_argument("--days", type=int, default=6000, metavar="N",
+                   help="history: how far back to read (default 6000); stays: default 120, at most 400")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--calendar", metavar="TITLE", help="events: this calendar of the account instead of the travel calendar")
     p.add_argument("--query", help="history: a Gmail search instead of all travel mail (from:couchsurfing.com OR ...)")
@@ -1561,7 +1646,7 @@ def main(argv=None):
             import fcntl  # doc edited by another run in between gets text at the wrong places; the second one waits
             with open(home() / "run.lock", "w") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
-                history(args, cfg, sec) if args.command == "history" else run(args, cfg, sec)
+                {"history": history, "stays": reread_stays}.get(args.command, run)(args, cfg, sec)
                 if args.command == "run":
                     tripmail_jobs(cfg, args.dry_run).mark("run", "tripmail's hourly run")
     except Exception as e:
@@ -1569,6 +1654,8 @@ def main(argv=None):
         if args.command == "run":
             tripmail_jobs(cfg, args.dry_run).mark("run", "tripmail's hourly run", e)
         traceback.print_exc()
+        if args.dry_run:  # a try by hand: said here, not in the alerts channel
+            return 1
         try:
             send_discord("**tripmail** failed on mini\n```\n" + traceback.format_exc()[-1700:] + "\n```", sec)
         except Exception as e2:

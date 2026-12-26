@@ -130,3 +130,51 @@ test('the map of a walk: the tiles around it, its line, the door and a number fo
   for (const m of guess.matchAll(/c[xy]="(-?[\d.]+)"/g)) assert.ok(+m[1] >= 0 && +m[1] <= 400, m[0]);
   assert.match(routeSvg({ ...p, path: [at(0), at(1), at(1, 1), at(0, 1), at(0)] }), /class="walk"/);
 });
+
+const stopsOf = p => (p ? p.stops.map(s => s.name) : []);
+const oneDay = (h, from = '2027-05-02', to = from, more = {}) => plan({ start: from, end: to, rides: [], stays, ...more }, { ...helpers(), ...h });
+
+test('a place you saved leaves room for the sights, replaces only itself, and is one stop when saved twice', () => {
+  const cafe = { name: 'Tiny Cafe', lat: at(1.05)[0], lon: 20 };  // 50 m from the museum
+  const names = stopsOf(oneDay({ saved: [cafe, { ...cafe, list: 'Another list' }] })['2027-05-02']);
+  assert.strictEqual(names.filter(n => n === 'Tiny Cafe').length, 1);
+  assert.ok(names.includes('Big Museum') && names.length === 4, names.join());
+  // the museum itself saved, a little off: once, as yours
+  const own = oneDay({ saved: [{ name: 'Big museum', lat: at(1.1)[0], lon: 20 }] })['2027-05-02'].stops.filter(s => /big museum/i.test(s.name));
+  assert.deepStrictEqual(own.map(s => s.saved), [true]);
+});
+
+test('another bed in the same town: the next places, not the same ones again', () => {
+  const two = [{ ...stays[0], end: '2027-05-03' }, { ...stays[0], start: '2027-05-03', end: '2027-05-06', hotel: 'Foxglove Inn' }];
+  const all = Object.values(oneDay({}, '2027-05-02', '2027-05-05', { stays: two })).flatMap(stopsOf);
+  assert.ok(all.length > 4);
+  assert.strictEqual(new Set(all).size, all.length, all.join());
+});
+
+test('the sights around the door, the town\'s while those are not looked up; one name under two kinds once', () => {
+  const door = () => ({ at: at(-7), hotel: true });
+  const mill = { name: 'Old Mill', kind: 'castle', at: at(-7.5), score: 9 };
+  const near = p => (p[0] === at(-7)[0] ? [mill, { ...mill, kind: 'sight', at: at(-7.6), score: 5 }] : sightsAt);
+  assert.deepStrictEqual(Object.values(oneDay({ door, near }, '2027-05-02', '2027-05-03')).map(stopsOf), [['Old Mill']]);
+  const close = () => ({ at: at(0.5), hotel: true });
+  assert.ok(stopsOf(oneDay({ door: close, near: p => (p[0] === 10 ? sightsAt : null) })['2027-05-02']).length);
+});
+
+test('a rainy day gone by stays as it was shown, though the forecast no longer has it; a later forecast changes the days ahead', t => {
+  const dir = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'days-'));
+  t.after(() => require('fs').rmSync(dir, { recursive: true, force: true }));
+  let now = Date.parse('2027-05-01T08:00:00Z');
+  const open = () => require('../sights').create({ file: `${dir}/sights.json`, km, log: () => {}, now: () => now }).days;
+  const wet = { day: '2027-05-02', rain: 12, code: 63 }, dry = { day: '2027-05-02', rain: 0, code: 1 }, next = { day: '2027-05-03', rain: 0, code: 1 };
+  const see = weather => oneDay({ days: open() }, '2027-05-02', '2027-05-03', { weather });
+  assert.ok(!see([dry, next])['2027-05-02'].rain);
+  now += 864e5;  // the day itself: rain after all, and then it stays so
+  const shown = see([wet, next]);
+  assert.ok(shown['2027-05-02'].rain);
+  assert.deepStrictEqual(see([dry, next]), shown);
+  assert.deepStrictEqual(see([]), shown);  // the hourly pass, without a forecast
+  now += 864e5;  // the day after: the forecast starts today
+  const after = see([next]);
+  assert.deepStrictEqual(after, shown);
+  assert.ok(!stopsOf(after['2027-05-03']).some(n => stopsOf(after['2027-05-02']).includes(n)));
+});

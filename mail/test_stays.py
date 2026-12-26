@@ -2,7 +2,7 @@
 import email
 import email.message
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -276,13 +276,6 @@ def test_cartrawler_older_layout():  # the day, month and desk on lines of their
              "08:00\nDesk telephone no.\n17\nMay\nTest Airport, Arrivals, Of. 6, Testtown, 35000\n08:00\nMini car\n")
     assert (s.code, s.place, s.start, s.end) == ("ES000000002", "Test Airport", date(2025, 5, 12), date(2025, 5, 17)), s  # after the mail of 2024
 
-if __name__ == "__main__":
-    tests = [f for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
-    for t in tests:
-        t()
-    print(f"OK {len(tests)} tests")
-
-
 def test_whether_a_booking_is_paid():  # Stay.paid: the wordings Booking.com, Airbnb and Hostelworld use
     paid = stays._paid_booking
     assert load("hotel_booking.eml").paid == "later"  # "Total scheduled payments € 99.00", "Total paid € 0"
@@ -298,3 +291,52 @@ def test_whether_a_booking_is_paid():  # Stay.paid: the wordings Booking.com, Ai
     assert paid(["Pay now", "Some charges will be collected by the property:"]) == "due"
     assert paid(["Local charges apply to in-country phone numbers."]) == ""  # the older layout says nothing
     assert stays._something("€ 0") is False and stays._something("Rp 150,000") is True
+    # a number in the label is not the amount, and an amount split over two lines is
+    assert paid(["Total paid (1 room)", "€ 0"]) == "due" and paid(["Total paid on 5 January 2027", "€ 0"]) == "due"
+    assert paid(["Total paid", "€", "120.00"]) == "paid" and paid(["Total paid", "(incl. taxes)", "€ 120"]) == "paid"
+    # what only may be so is not said, and what you need not do is not what you do
+    assert paid(["Total paid", "€ 0", "If you have already paid, no further payment is required."]) == "due"
+    assert paid(["You'll pay the property € 90 when you arrive.", "No further payment is required to keep this booking."]) == "property"
+    assert paid(["Total paid", "€ 120.00", "City tax of € 4 is not included: pay at the property."]) == "paid"
+    assert paid(["You don't need to pay at the property.", "No further payment is required."]) == "paid"
+    # nothing paid: charged later only when something is set to charge it
+    assert paid(["Total scheduled payments", "€ 0", "Total paid", "€ 0", "Pay now"]) == "due"
+    assert paid(["Total paid", "€ 0", "You will be charged a prepayment of the total price at any time."]) == "later"
+    amount = stays._amount
+    assert amount(["Balance Payable on arrival", "€ 30"], r"Balance (?:Due|Payable)") == "30€"
+    assert amount(["Balance Due (EUR)", "€ 30"], r"Balance (?:Due|Payable)") == "30€"
+    assert not stays._something(amount(["Balance Due on 1 March 2027", "€ 0.00"], r"Balance (?:Due|Payable)"))
+
+
+def test_until_when_cancelling_is_free():  # Stay.cancel_by, in the property's time
+    by, sent = stays._cancel_by, datetime(2026, 12, 1)
+    assert by(["You can cancel for FREE until 5 March 2027 23:59 [EET].", "Getting into the property:"], sent) == "2027-03-05 23:59"
+    assert by(["You can cancel for FREE until December 24, 2026 11:59 PM [+07]."], sent) == "2026-12-24 23:59"
+    assert by(["Cancellation cost", "until 12 March 2027 23:59:", "€ 0", "from 12 March 2027 23:59:", "€ 150.00"], sent) == "2027-03-12 23:59"
+    assert by(["Cancellation cost", "until December 24, 2026 1:00 PM:", "VND 0", "from December 24, 2026 1:00 PM:", "VND 300,000"], sent) == "2026-12-24 13:00"
+    assert by(["Until 23:59 on December 5, 2026", "FREE", "From 23:59 on December 5, 2026", "€ 30.00"], sent) == "2026-12-05 23:59"
+    assert by(["Free cancellation before 3:00 PM on Jul 12. Cancel before check-in for a partial refund."], sent) == "2027-07-12 15:00"
+    assert by(["Free cancellation before 12:00 AM on Jul 12."], sent) == "2027-07-12 00:00"
+    # a cost that is not nothing, or a booking that gives nothing back
+    assert by(["Cancellation cost", "until 12 March 2027 23:59:", "€ 20", "from 12 March 2027 23:59:", "€ 150.00"], sent) == ""
+    assert by(["Cancellation cost", "from 10 August 2027 12:00:", "Rp 150,000", "This booking is non-refundable. Changing the dates is not possible."], sent) == "no"
+    assert by(["This reservation is non-refundable."], sent) == "no"
+    assert by(["Any unused products and services included in the rate are non-refundable.", "Until further notice the pool is closed."], sent) == ""
+    assert load("hotel_booking.eml").cancel_by in ("", "no") or load("hotel_booking.eml").cancel_by[:2] == "20"
+
+
+def test_airbnb_says_paid_only_when_it_names_the_money():  # a mail without payment lines leaves what an earlier one said
+    def mail(*lines):
+        return stays._airbnb("Reservation confirmed", ["You're all set for Testtown", "Check-in", "Fri, Mar 12, 2027", "Check-out",
+                             "Sun, Mar 14, 2027", "Confirmation code: HMTEST0001", *lines], "", datetime(2027, 1, 5))
+    assert mail("Amount paid (EUR)", "€ 100.00").paid == "paid"
+    assert mail("Amount paid (EUR)", "€ 40.00", "Balance due (EUR)", "€ 60.00").paid == "later"
+    assert mail().paid == "" and mail("Amount paid (EUR)", "€ 0.00").paid == ""
+    assert mail("Total (EUR)", "€ 62.50", "Payment", "A card", "December 3, 2026").paid == "paid"  # all of it when you book
+
+
+if __name__ == "__main__":
+    tests = [f for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
+    for t in tests:
+        t()
+    print(f"OK {len(tests)} tests")

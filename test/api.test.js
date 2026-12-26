@@ -217,6 +217,16 @@ test('stays: one per booking code, a new place forgets the old position', async 
   assert.strictEqual((await (await call('POST', '/api/stays', { ...faro, end: '2026-10-24', paid: 'property' })).json()).paid, 'property');
   assert.strictEqual((await (await call('POST', '/api/stays', { ...faro, end: '2026-10-24', paid: '' })).json()).paid, 'property');
   assert.strictEqual((await call('POST', '/api/stays', { ...faro, paid: 'maybe' })).status, 400);
+  // said by hand (the Paid column): a later mail does not change it, and taking it back gives the mail's last word
+  const hand = await (await call('PUT', `/api/stays/${a.id}`, { paid: 'paid' })).json();
+  assert.deepStrictEqual([hand.paid, hand.paid_by, hand.paid_mail], ['paid', 'you', 'property']);
+  const mailed = await (await call('POST', '/api/stays', { ...faro, end: '2026-10-24', paid: 'due', cancel_by: '2026-10-20 23:59' })).json();
+  assert.deepStrictEqual([mailed.paid, mailed.paid_by, mailed.paid_mail, mailed.cancel_by], ['paid', 'you', 'due', '2026-10-20 23:59']);
+  const back = await (await call('PUT', `/api/stays/${a.id}`, { paid: '' })).json();
+  assert.deepStrictEqual([back.paid, back.paid_by, back.paid_mail], ['due', undefined, undefined]);
+  assert.strictEqual((await (await call('POST', '/api/stays', { ...faro, end: '2026-10-24', cancel_by: '' })).json()).cancel_by, '2026-10-20 23:59');  // kept when a mail does not say
+  assert.strictEqual((await call('PUT', `/api/stays/${a.id}`, { cancel_by: 'soon' })).status, 400);
+  assert.strictEqual((await (await call('PUT', `/api/stays/${a.id}`, { paid_by: 'you' })).json()).paid_by, undefined);  // Cairn's own, not a caller's
   const c = await (await call('POST', '/api/stays', { ...faro, place: 'Olhão' })).json();
   assert.strictEqual(c.lat, undefined);
   assert.strictEqual((await call('POST', '/api/stays', { code: 'X' })).status, 400);
