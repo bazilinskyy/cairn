@@ -2,7 +2,7 @@
 DiscoverCars, VIPCars and other car hire sites), and stays with hosts (Couchsurfing, BeWelcome), for the trip docs.
 Text rules only: these emails carry no schema.org markup."""
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from html import unescape
 from urllib.parse import unquote
@@ -27,6 +27,8 @@ class Stay:
     address: str = ""  # its street address, when the email gives it
     paid: str = ""     # PAID: whether you still have to pay, when the email says
     cancel_by: str = ""  # until when cancelling is free, "2027-03-05 23:59" where the stay is; "no": never; "": not said
+    hint: str = ""     # for a place named only in another script ("北角"): the email's words around it (a listing's
+                       # title, the host's country calling code), for tripmail to ask its English name (name_stays)
 
 
 TYPES = [("Hostel", r"hostel|\bdorm|\bbed in\b|capsule"),
@@ -628,5 +630,22 @@ def parse_email(msg):
     if not rule:
         return None
     lines = (html_to_text(html) if html else plain).split("\n")
-    s = rule(subject, [l.strip() for l in lines if l.strip()], html, received)
+    lines = [l.strip() for l in lines if l.strip()]
+    s = rule(subject, lines, html, received)
+    if s and s.place and not LATIN.search(s.place):
+        s = replace(s, hint=_hint(lines))
     return s if s and s.code else None
+
+
+LATIN = re.compile(r"[A-Za-z]")
+
+
+def _hint(lines):
+    """What a booking email says before its dates (an Airbnb listing's title: "Quiet room near the
+    ferry pier"), without links, and the country calling codes of phone numbers in it ("+852"), not the numbers."""
+    end = next((i for i, l in enumerate(lines) if re.match(r"(?i)check-?in\b", l)), min(len(lines), 15))
+    words = [re.sub(r"https?://\S+|\[[^\]]*\]", "", l) for l in lines[:end]]
+    words = [" ".join(w.replace("\u034f", " ").replace("\u00ad", " ").split()) for w in words]
+    text = " ".join(w for w in words if w and "%" not in w)[:400]
+    codes = sorted(set(re.findall(r"(?<!\d)\+(\d{1,3})[\s-]\d", "\n".join(lines))))
+    return (text + (f" (phone numbers in the email start +{', +'.join(codes)})" if codes else "")).strip()

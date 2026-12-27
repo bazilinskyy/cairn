@@ -34,7 +34,7 @@ function bundle(coming, { flights, groundTrips, airports, sights = null, saved =
             // a stop put at your bed that night (ground.js bed_ends) is no place to send you to
             from: { name: g.from, at: (x.bed_ends || []).includes('from') ? null : spot(x.from_lat, x.from_lon) }, to: { name: g.to } };
         })].sort((a, b) => a.at.localeCompare(b.at)),
-      beds: t.stays.map(s => ({ start: s.start, end: s.end || s.start, name: s.hotel || '', type: s.type || '', place: s.place || '', country: s.country || '',
+      beds: t.stays.map(s => ({ start: s.start, end: s.end || s.start, name: s.hotel || '', type: s.type || '', place: airportNight(s) ? `${port(s.place).city} airport` : s.place || '', country: s.country || '',
         address: s.address || '', provider: s.provider || '', code: bookingCode(s), at: s.spot === 'hotel' ? spot(s.lat, s.lon) : null,
         // whether you still pay there (tripmail, or you in the trip's table), how much, and that in euros for the sum
         paid: s.paid || '', price: s.price == null ? '' : String(s.price), eur: s.paid && s.paid !== 'paid' ? euros(s.price) : null,

@@ -59,6 +59,16 @@ def test_airbnb():
     assert s.link == "https://www.airbnb.com/trips/v1/reservation-details/ro/RESERVATION2_CHECKIN/HMTEST0001", s
 
 
+def test_hint_for_a_place_in_another_script():  # what the email says before its dates, and its phones' calling codes
+    lines = ["You’re all set for 北角", "https://www.airbnb.com/?src=x", "QUIET ROOM NEAR THE FERRY PIER [https://x.test/1]",
+             "Entire home/apt hosted by Sam", "Check-in Checkout", "Sat, Jan 9, 2027 Mon, Jan 11, 2027",
+             "Message host [https://x.test/2]+852", "1234 5678 [tel:+852 1234 5678]"]
+    h = stays._hint(lines)
+    assert h.startswith("You’re all set for 北角 QUIET ROOM NEAR THE FERRY PIER Entire home/apt hosted by Sam"), h
+    assert h.endswith("(phone numbers in the email start +852)") and "1234" not in h, h
+    assert stays._hint(["You're all set for Faro", "Check-in"]) == "You're all set for Faro"
+
+
 def test_airbnb_cancel():
     s = load("airbnb_cancel.eml")
     assert (s.kind, s.provider, s.code) == ("cancel", "Airbnb", "HMTEST0001"), s

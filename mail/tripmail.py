@@ -680,6 +680,10 @@ def note_stay(state, s, now):
         old = reg.get(s.code, {})
         reg[s.code] = {**old, **{k: v or old.get(k, v) for k, v in new.items()}}
         reg[s.code].pop("cancelled", None)
+        named = old.get("named", {})
+        if named.get("town") and reg[s.code]["place"] == named.get("from"):  # its English name (name_stays) kept
+            reg[s.code]["place"] = old["place"]
+            reg[s.code]["country"] = old.get("country") or reg[s.code]["country"]
     elif s.code in reg:
         reg[s.code]["cancelled"] = True
     elif s.code:  # never booked here (history() sent it to Cairn, or this state forgot it): sync_stays finds it by code
@@ -706,6 +710,69 @@ def stay_zone(state, places):
                 return tz
         return ""
     return zone
+
+
+NAME_PROMPT = """A booking email from {provider} names the place of a stay ({start} to {end}) only as "{place}"{country}.
+{hint}
+Where is that, in English? Answer with JSON only, no other text:
+{{"town": "...", "area": "...", "country": "..."}}
+town: the city or town as travellers name it in English; for a district of a big city, the city ("Hong Kong", not
+"Mong Kok"; "Tokyo", not "Shinjuku");
+area: that district or neighbourhood in English when the place is one, else "";
+country: the country or territory in English ("Hong Kong", "Japan").
+A name may be misspelt or written with a variant character. If you are not sure where it is, answer {{}}."""
+
+
+def name_stays(state, ask, dry=False):
+    """A coming stay whose place the email names only in another script ("北角", a host's name for North Point in
+    Hong Kong, which neither the Today page's reader nor Cairn's map can place: it put the bed at the airport) gets its
+    English town and country from Claude, once (state["stays"][code]["named"] keeps the answer, and note_stay keeps
+    the name when the same email is read again). Nothing when Claude is not sure."""
+    import stays as stays_mod
+    for s in state.get("stays", {}).values():
+        place = s.get("place") or ""
+        if s.get("cancelled") or not place or stays_mod.LATIN.search(place) or "named" in s:
+            continue
+        if dry:
+            log(f"would ask Claude where stay {place} {s.get('start')} is")
+            continue
+        country = f", {s['country']}" if s.get("country") else ""
+        try:
+            text = ask(NAME_PROMPT.format(provider=s.get("provider") or "a booking site", place=place, country=country,
+                                          start=s.get("start"), end=s.get("end"), hint=s.get("hint") or ""))
+            data = json.loads(text[text.index("{"):text.rindex("}") + 1])
+        except Exception as e:  # asked again next run
+            log(f"no English name for stay {place}: {e!r}")
+            continue
+        one = lambda k: " ".join(str(data.get(k) or "").split())  # noqa: E731
+        town, area, land = one("town"), one("area"), one("country")
+        s["named"] = {"from": place}
+        if not stays_mod.LATIN.search(town):
+            log(f"Claude does not know where stay {place} is")
+            continue
+        s["named"].update(town=town, area=area, country=land)
+        s["place"] = town
+        s["country"] = s.get("country") or land
+        log(f"stay {place} {s.get('start')} is in {', '.join(x for x in (area, town, land) if x)}")
+
+
+def claude_asker(cfg, sec, dry=False):
+    """ask(prompt, tools=()): Claude's answer, with how it went kept for Cairn's health page (a login that ran out
+    went unseen for weeks)."""
+    claude = cfg.get("claude_path") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
+    model = cfg.get("suggestions_model", "sonnet")
+    jobs = tripmail_jobs(cfg, dry)
+
+    def ask(prompt, tools=()):
+        what = "Trip-doc suggestions by Claude (tripmail)"
+        try:
+            out = tripdocs.ask_claude(prompt, claude, model, token=sec.get("claude_token", ""), tools=tools)
+        except Exception as e:
+            jobs.mark("suggestions", what, e, fix_for(e))
+            raise
+        jobs.mark("suggestions", what)
+        return out
+    return ask
 
 
 STAY_FIELDS = ("code", "what", "provider", "place", "country", "start", "end", "type", "price", "hotel")
@@ -1397,6 +1464,12 @@ def run(args, cfg, sec):
             cal.retitle(targets)
     except Exception as e:
         log(f"flight events not retitled: {e!r}")
+    ask = claude_asker(cfg, sec, args.dry_run)
+    if cfg.get("stay_names", True):
+        try:  # a stay named only in another script: its English town, before Cairn gets it
+            name_stays(work, ask, args.dry_run)
+        except Exception as e:
+            log(f"stays not named: {e!r}")
     try:
         sync_stays(work, con, args.dry_run)
         if not args.dry_run:
@@ -1461,19 +1534,6 @@ def run(args, cfg, sec):
                 docs.plugs(work, airports, now(), cfg.get("home_airports", ["AMS", "EIN", "RTM"]))
             if cfg.get("trip_prices", True):
                 docs.prices(work, now())
-            claude = cfg.get("claude_path") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
-            model = cfg.get("suggestions_model", "sonnet")
-            jobs = tripmail_jobs(cfg, args.dry_run)
-
-            def ask(prompt, tools=()):  # how it went, for Cairn's health page (a login that ran out went unseen for weeks)
-                what = "Trip-doc suggestions by Claude (tripmail)"
-                try:
-                    out = tripdocs.ask_claude(prompt, claude, model, token=sec.get("claude_token", ""), tools=tools)
-                except Exception as e:
-                    jobs.mark("suggestions", what, e, fix_for(e))
-                    raise
-                jobs.mark("suggestions", what)
-                return out
             if cfg.get("airport_nights", True):
                 try:  # where to sleep on a night your doc says you spend at an airport
                     docs.airport_nights(work, airports, now(), ask)
@@ -1536,6 +1596,8 @@ def reread_stays(args, cfg, sec):
         s = msg is not None and stays.parse_email(msg)
         if s and not isinstance(s, list):
             note_stay(work, s, now())
+    if cfg.get("stay_names", True):
+        name_stays(work, claude_asker(cfg, sec, args.dry_run), args.dry_run)
     changed = json.dumps(work.get("stays", {}), sort_keys=True) != before
     con = CairnHTTP(cfg.get("cairn_url") or cfg.get("contrail_url", "http://127.0.0.1:3000"), *load_reference(cfg)[:2])
     sync_stays(work, con, args.dry_run)

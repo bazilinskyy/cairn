@@ -556,6 +556,32 @@ def test_note_stay():
 
 
 
+def test_name_stays():  # a stay the email names only in another script gets its English town from Claude, once
+    from stays import Stay
+    from datetime import date
+    state, now, asked = {}, tripmail.datetime(2026, 10, 21, 12, 0), []
+    tripmail.note_stay(state, Stay("booking", "stay", "Airbnb", "HM5", "北角", "", date(2026, 11, 1), date(2026, 11, 3),
+                                   hint="Quiet room near the ferry pier (phone numbers in the email start +852)"), now)
+    tripmail.note_stay(state, Stay("booking", "stay", "Airbnb", "HM6", "Faro", "Portugal", date(2026, 11, 3), date(2026, 11, 5)), now)
+    tripmail.note_stay(state, Stay("booking", "stay", "Airbnb", "HM7", "某地", "", date(2026, 11, 5), date(2026, 11, 6)), now)
+
+    def ask(prompt, tools=()):
+        asked.append(prompt)
+        return ('Sure: {"town": "Hong Kong", "area": "North Point", "country": "Hong Kong"}' if "北角" in prompt else "{}")
+    tripmail.name_stays(state, ask, True)
+    assert not asked and state["stays"]["HM5"]["place"] == "北角"  # a dry run asks nothing
+    tripmail.name_stays(state, ask)
+    assert len(asked) == 2 and "+852" in asked[0] and "ferry pier" in asked[0]  # not Faro: it has a name in English
+    s = state["stays"]["HM5"]
+    assert (s["place"], s["country"], s["named"]["area"]) == ("Hong Kong", "Hong Kong", "North Point"), s
+    assert state["stays"]["HM7"]["place"] == "某地" and state["stays"]["HM7"]["named"] == {"from": "某地"}  # not sure
+    tripmail.name_stays(state, ask)
+    assert len(asked) == 2  # once
+    tripmail.note_stay(state, Stay("booking", "stay", "Airbnb", "HM5", "北角", "", date(2026, 11, 1), date(2026, 11, 3),
+                                   price="70€"), now)  # the email read again
+    assert (state["stays"]["HM5"]["place"], state["stays"]["HM5"]["price"]) == ("Hong Kong", "70€"), state["stays"]["HM5"]
+
+
 def test_blocks_only_in_work_hours_and_for_ground_legs():
     ap = test_parse.airports()
     state = {"seen": {"KL1234@2026-11-14": seen_row("KL1234", "AMS", "LIS", "2026-11-14T16:10:00", "2026-11-14T17:55:00")},  # Saturday

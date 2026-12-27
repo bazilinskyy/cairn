@@ -87,6 +87,7 @@ test('a night at the airport: a bed with where to sleep, no checking out, no wal
     code: 'airport-QHK-2027-03-15', tip: 'Sleep landside on level 5.', lat: 1, lon: 2 }], missing: [] };
   const [x] = bundle([t], { flights, groundTrips, airports }).trips;
   assert.deepStrictEqual([x.beds[0].airport, x.beds[0].tip, x.beds[0].code], [true, 'Sleep landside on level 5.', '']);
+  assert.strictEqual(x.beds[0].place, 'Jade Bay airport');  // the day's label: not the code
   assert.deepStrictEqual([dayOf(x, '2027-03-15').beds.length, dayOf(x, '2027-03-16').out.length], [1, 0]);
   assert.ok(!trip.beds[0].airport && !('tip' in trip.beds[0]));  // a hotel is no airport
 });
