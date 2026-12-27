@@ -20,7 +20,7 @@ function dayOf(trip, day, today = day) {
   const onBoard = beds.length ? null : trip.rides.find(r => r.at.slice(0, 10) <= day && r.arrival && r.arrival.slice(0, 10) > day) || null;
   return {
     day, rides, beds, onBoard,
-    out: trip.beds.filter(b => b.end === day && b.start < day),
+    out: trip.beds.filter(b => b.end === day && b.start < day && !b.airport),  // no checking out of an airport
     landings: trip.rides.filter(r => r.at.slice(0, 10) < day && (r.arrival || '').slice(0, 10) === day),
     cars: trip.cars.filter(c => c.start === day), returns: trip.cars.filter(c => c.end === day && c.start < day),
     noBed: !beds.length && !onBoard && trip.missing.some(m => m.kind === 'stay' && m.from <= day && day <= m.to),
@@ -125,6 +125,10 @@ if (typeof document !== 'undefined') {
     const n = nightsOf(b), i = Math.round((Date.parse(day) - Date.parse(b.start)) / 864e5) + 1;
     const paid = (PAID[b.paid] ? `<div class="${b.paid === 'due' ? 'warn' : ''}">${PAID[b.paid]}${b.price && b.paid !== 'paid' ? `: ${esc(money(b.price))}` : ''}</div>` : '') +
       (b.cancel && b.start > day && b.cancel.slice(0, 10) >= day ? `<div class="dim">Free to cancel until ${dayName(b.cancel.slice(0, 10))}${b.cancel.length > 10 ? ` ${b.cancel.slice(11, 16)}` : ''}</div>` : '');
+    if (b.airport) {  // a night at the airport: where to sleep there (tripmail asked Claude)
+      return `<div class="card"><div>🛋️ <b>${esc(b.type || 'Night at the airport')}</b></div><div class="dim">${esc(b.name)}</div>` +
+        (b.tip ? `<div>${esc(b.tip)}</div>` : '') + row(mapLink(bedQuery(b), 'Terminal')) + '</div>';
+    }
     return `<div class="card"><div>🏨 <b>${esc(b.name || b.type || 'Stay')}</b></div>` +
       `<div class="dim">${esc([b.name && b.type, b.place, n > 1 ? `night ${i} of ${n}` : ''].filter(Boolean).join(' · '))}</div>` +
       (b.address ? `<div>${esc(b.address)}</div>` : '') + paid +

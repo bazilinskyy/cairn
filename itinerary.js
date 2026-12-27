@@ -39,7 +39,8 @@ function orders(list) {  // every order of a few stops
 // near(at): the sights kept around a place (null while not looked up); door(stay): { at, hotel } or null; km(a, b);
 // days: what was suggested on each day (sights.js), so that a day gone by stays as it was shown
 function plan(trip, { near, door, km, saved = [], days = null }) {
-  const beds = (trip.stays || []).filter(s => s.what !== 'car' && s.lat != null);
+  // a night at the airport is no place to walk from: the day before it is spent elsewhere (your trip doc says where)
+  const beds = (trip.stays || []).filter(s => s.what !== 'car' && s.lat != null && !/^airport-[A-Z]{3}-/.test(s.code || ''));
   const rides = trip.rides || [];
   const pools = new Map(), used = new Set(), today = days ? days.today() : '';
   const samePlace = (a, b) => { const far = km(a.at, b.at); return far <= SAME_SPOT_KM || (far <= SAME_KM && sameName(a, b)); };

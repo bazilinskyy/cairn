@@ -81,3 +81,12 @@ test('the map of a walk across the date line keeps its stops side by side', () =
   assert.strictEqual(xs.length, 3);
   assert.ok(xs.every(x => x >= 0 && x <= 400), `on the map: ${xs}`);
 });
+
+test('a night at the airport: a bed with where to sleep, no checking out, no walk from it', () => {
+  const t = { ...coming[0], stays: [{ start: '2027-03-15', end: '2027-03-16', hotel: 'Jade International, Terminal 1', place: 'QHK', type: 'Night at the airport',
+    code: 'airport-QHK-2027-03-15', tip: 'Sleep landside on level 5.', lat: 1, lon: 2 }], missing: [] };
+  const [x] = bundle([t], { flights, groundTrips, airports }).trips;
+  assert.deepStrictEqual([x.beds[0].airport, x.beds[0].tip, x.beds[0].code], [true, 'Sleep landside on level 5.', '']);
+  assert.deepStrictEqual([dayOf(x, '2027-03-15').beds.length, dayOf(x, '2027-03-16').out.length], [1, 0]);
+  assert.ok(!trip.beds[0].airport && !('tip' in trip.beds[0]));  // a hotel is no airport
+});

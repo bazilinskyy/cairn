@@ -884,6 +884,72 @@ class TripDocs:
             if not self.dry:
                 reg[doc_id] = text
 
+    def airport_nights(self, state, airports, now, ask):
+        """Nights your Plan rows say you sleep at an airport (airportnight.find): where to sleep there, by Claude
+        (ask(prompt)), written once in the row and kept in state["airport_nights"] for Cairn. A doc is read again when
+        it or the bookings change, not in the half hour after you edited it. A night that got a bed, or lost its
+        flight, is marked gone (its Stay cell emptied while it still says what tripmail wrote) for tripmail to take
+        out of Cairn."""
+        import airportnight as an
+        reg = state.setdefault("docs", {}).setdefault("airport_seen", {})
+        items = state.setdefault("airport_nights", {})
+        today = now.date()
+        for key, it in list(items.items()):
+            night = date.fromisoformat(it["night"])
+            if night < today - timedelta(days=30):
+                del items[key]
+            elif night >= today and not it.get("gone") and (an.booked(state, night) or not an.flight_for(state, airports, night)):
+                self.log(f"{'would take' if self.dry else 'take'} the night at {it['airport']} on {it['night']} out: "
+                         f"{'a bed is booked' if an.booked(state, night) else 'its flight is gone'}")
+                if not self.dry:
+                    self._unwrite_night(it, an.stay_text(it, airports))
+                    it["gone"] = True
+        bookings = hashlib.sha256(json.dumps([sorted(state.get("seen", {})), sorted(
+            k for k, s in state.get("stays", {}).items() if not s.get("cancelled"))]).encode()).hexdigest()[:16]
+        for f in self.g.docs_in(self.folder):
+            self.names[f["id"]] = f["name"]
+            modified = f.get("modifiedTime", "")
+            if reg.get(f["id"]) == [modified, bookings] or modified and now - _local(modified) < QUIET:
+                continue
+            doc = self.g.get(f["id"])
+            days, plan = span(doc), tables(doc).get("plan")
+            wrote, failed = False, False
+            for item in an.find(plan, state, airports, today) if days and days[1] >= today and plan else []:
+                key = f"{item['airport']}@{item['night']}"
+                if key in items and not items[key].get("gone"):
+                    continue  # written once: the row is yours from then on
+                if self.dry:
+                    self.log(f"would ask Claude where to sleep at {item['airport']} on {item['night']} for doc {f['name']!r}")
+                    continue
+                try:
+                    item.update(an.parse(ask(an.prompt(item, airports), an.TOOLS)))
+                except Exception as e:  # tried again next run
+                    self.log(f"no airport tip for {key}: {e!r}")
+                    failed = True
+                    continue
+                t = tables(self.g.get(f["id"]))["plan"]
+                self.g.batch(f["id"], an.row_requests(t, item["row"], an.stay_text(item, airports), an.tip_text(item)))
+                items[key] = {k: item[k] for k in ("night", "airport", "flight", "side", "terminal", "tip")} | {"doc": f["id"]}
+                self.log(f"night at {item['airport']} on {item['night']} written in doc {f['name']!r}")
+                wrote = True
+            if not self.dry and not failed:
+                reg[f["id"]] = [self.g.modified(f["id"]) if wrote else modified, bookings]
+
+    def _unwrite_night(self, item, text):
+        """The Stay cell tripmail wrote for an airport night emptied, while it still says that."""
+        if not item.get("doc"):
+            return
+        try:
+            t = tables(self.g.get(item["doc"])).get("plan")
+        except Exception as e:
+            self.log(f"doc of the night at {item['airport']} not read: {e!r}")
+            return
+        col = t and t["cols"].get("stay")
+        for r, row in enumerate(t["rows"][1:] if col is not None else [], 1):
+            if row[col]["text"] == text:
+                self.g.batch(item["doc"], clear(t, r, ["stay"]))
+                return
+
     def suggest(self, state, now, ask, history=None, limit=3):
         """Suggestions in the docs of trips not over yet that changed since the last look, but not in the last half
         hour (the user may still be typing; tripmail's own edits of this run wait an hour too). At most limit
@@ -1187,11 +1253,13 @@ def _plain(md):
     return re.sub(r"Booking code: [^|\n]*", "", re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", md))
 
 
-def ask_claude(prompt, claude="claude", model="sonnet", timeout=600, token=""):
-    """Claude's answer to prompt, from the Claude Code CLI with no tools: signed in with token (secret's
-    "claude_token", from `claude setup-token`, good for a year) when given, else with the login on this Mac."""
+def ask_claude(prompt, claude="claude", model="sonnet", timeout=600, token="", tools=()):
+    """Claude's answer to prompt, from the Claude Code CLI with no tools but these (web search, say): signed in with
+    token (secret's "claude_token", from `claude setup-token`, good for a year) when given, else with the login on
+    this Mac."""
     env = {**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": token} if token else None
-    r = subprocess.run([claude, "-p", "--model", model, "--tools", "", "--no-session-persistence"], input=prompt,
+    allow = ["--allowedTools", ",".join(tools)] if tools else []
+    r = subprocess.run([claude, "-p", "--model", model, "--tools", ",".join(tools), *allow, "--no-session-persistence"], input=prompt,
                        capture_output=True, text=True, timeout=timeout, env=env)
     if r.returncode or not r.stdout.strip():
         raise RuntimeError(f"claude failed ({r.returncode}): {(r.stdout or r.stderr).strip()[-300:]}")

@@ -38,7 +38,8 @@ function bundle(coming, { flights, groundTrips, airports, sights = null, saved =
         address: s.address || '', provider: s.provider || '', code: bookingCode(s), at: s.spot === 'hotel' ? spot(s.lat, s.lon) : null,
         // whether you still pay there (tripmail, or you in the trip's table), how much, and that in euros for the sum
         paid: s.paid || '', price: s.price == null ? '' : String(s.price), eur: s.paid && s.paid !== 'paid' ? euros(s.price) : null,
-        cancel: /^\d{4}/.test(s.cancel_by || '') ? s.cancel_by : '' })),  // until when cancelling is free, where the stay is
+        cancel: /^\d{4}/.test(s.cancel_by || '') ? s.cancel_by : '',  // until when cancelling is free, where the stay is
+        ...(airportNight(s) && { airport: true, tip: s.tip || '' }) })),  // a night at the airport, and where to sleep there (tripmail)
       cars: t.cars.map(c => ({ start: c.start, end: c.end || c.start, name: c.type || 'Rental car', place: c.place || '', provider: c.provider || '', code: bookingCode(c) })),
       missing: t.missing.map(m => ({ kind: m.kind, text: m.text, when: m.when, from: m.from || '', to: m.to || '', todo: !!m.todo })),
       todos: t.todos.filter(d => d.start || d.deadline).map(d => ({ title: d.title, start: d.start, deadline: d.deadline })),
@@ -61,6 +62,8 @@ function bundle(coming, { flights, groundTrips, airports, sights = null, saved =
 
 // a stay's code as its site gave it; not the ones Cairn or tripmail made up for a stay without one (cs-…, manual-…, a
 // trip doc's or a calendar's)
+// a night your trip doc says you spend at an airport (tripmail, mail/airportnight.py): a bed of its own, no hotel
+const airportNight = s => /^airport-[A-Z]{3}-/.test(s.code || '');
 const bookingCode = s => (/^(?:[a-z]+-|\d{4}-\d\d-\d\d)/.test(s.code || '') ? '' : s.code || '');
 
-module.exports = { bundle, bookingCode };
+module.exports = { bundle, bookingCode, airportNight };

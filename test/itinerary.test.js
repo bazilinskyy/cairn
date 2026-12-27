@@ -178,3 +178,8 @@ test('a rainy day gone by stays as it was shown, though the forecast no longer h
   assert.deepStrictEqual(after, shown);
   assert.ok(!stopsOf(after['2027-05-03']).some(n => stopsOf(after['2027-05-02']).includes(n)));
 });
+
+test('a night at the airport is no bed to walk from', () => {
+  const airport = stays.map(s => ({ ...s, code: 'airport-QQQ-2027-05-02', hotel: 'Quill Field, Terminal 1' }));
+  assert.deepStrictEqual(plan({ start: '2027-05-02', end: '2027-05-02', rides: [], stays: airport }, helpers({}))['2027-05-02'], undefined);
+});

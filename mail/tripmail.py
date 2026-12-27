@@ -746,6 +746,31 @@ def sync_stays(state, con, dry=False):
             s["contrail"] = [answer.get("id"), signature]
 
 
+def sync_airport_nights(state, con, airports, dry=False):
+    """The nights at an airport (state["airport_nights"], from the trip docs) as Cairn stays, with where to sleep there
+    for its Today page: each sent once and when it changes; a gone one (a bed booked, the flight gone) deleted."""
+    import airportnight
+    items = state.get("airport_nights", {})
+    for key, it in list(items.items()):
+        sent = it.get("contrail")
+        if it.get("gone"):
+            if sent and sent[0]:
+                log(f"{'would delete' if dry else 'delete'} Cairn's night at {it['airport']} on {it['night']}")
+                if not dry:
+                    con.delete(f"stays/{sent[0]}")
+            if not dry:
+                del items[key]
+            continue
+        body = airportnight.cairn_stay(it, airports)
+        signature = json.dumps(body, sort_keys=True)
+        if sent and sent[1] == signature:
+            continue
+        log(f"{'would send' if dry else 'send'} Cairn the night at {it['airport']} on {it['night']}")
+        if not dry:
+            answer = con.add_stay(body)
+            it["contrail"] = [answer.get("id"), signature]
+
+
 def sync_codes(state, con, today):
     """The booking codes of the coming flights, trains, buses and ferries tripmail put in Cairn, for its Today page: each
     sent once, and again when it changes (an e-ticket's code after the booking's). Cairn's own (from a boarding pass)
@@ -1436,9 +1461,25 @@ def run(args, cfg, sec):
                 docs.plugs(work, airports, now(), cfg.get("home_airports", ["AMS", "EIN", "RTM"]))
             if cfg.get("trip_prices", True):
                 docs.prices(work, now())
+            claude = cfg.get("claude_path") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
+            model = cfg.get("suggestions_model", "sonnet")
+            jobs = tripmail_jobs(cfg, args.dry_run)
+
+            def ask(prompt, tools=()):  # how it went, for Cairn's health page (a login that ran out went unseen for weeks)
+                what = "Trip-doc suggestions by Claude (tripmail)"
+                try:
+                    out = tripdocs.ask_claude(prompt, claude, model, token=sec.get("claude_token", ""), tools=tools)
+                except Exception as e:
+                    jobs.mark("suggestions", what, e, fix_for(e))
+                    raise
+                jobs.mark("suggestions", what)
+                return out
+            if cfg.get("airport_nights", True):
+                try:  # where to sleep on a night your doc says you spend at an airport
+                    docs.airport_nights(work, airports, now(), ask)
+                except Exception as e:
+                    log(f"airport nights not looked at: {e!r}")
             if cfg.get("trip_suggestions", True):
-                claude = cfg.get("claude_path") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
-                model = cfg.get("suggestions_model", "sonnet")
                 ours = cfg.get("home_airports", ["AMS", "EIN", "RTM"])
 
                 def history(names, start, end):  # where the user was near the trip's places before, from Cairn
@@ -1447,21 +1488,17 @@ def run(args, cfg, sec):
                     except Exception as e:  # Cairn down: suggestions without it
                         log(f"no history for suggestions: {e!r}")
                         return ""
-                jobs = tripmail_jobs(cfg, args.dry_run)
-
-                def ask(prompt):  # how it went, for Cairn's health page (a login that ran out went unseen for weeks)
-                    what = "Trip-doc suggestions by Claude (tripmail)"
-                    try:
-                        out = tripdocs.ask_claude(prompt, claude, model, token=sec.get("claude_token", ""))
-                    except Exception as e:
-                        jobs.mark("suggestions", what, e, fix_for(e))
-                        raise
-                    jobs.mark("suggestions", what)
-                    return out
                 docs.suggest(work, now(), ask, history)
         finally:
             if not args.dry_run:
                 save_state(work)
+    if work.get("airport_nights"):
+        try:
+            sync_airport_nights(work, con, airports, args.dry_run)
+            if not args.dry_run:
+                save_state(work)
+        except Exception as e:
+            log(f"airport nights not sent to Cairn: {e!r}")
     alerts = merge_alerts(alerts)
     for a in alerts:
         log("ALERT " + a)
