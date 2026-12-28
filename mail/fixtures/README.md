@@ -38,6 +38,7 @@ tables and wording are the airline's own.
 | `airbnb_booking.eml` | Airbnb confirmation | written by hand in the same layout; dates without a year |
 | `airbnb_cancel.eml` | Airbnb cancellation | written by hand; the confirmation code only in the receipt link |
 | `discovercars_nl.eml` | DiscoverCars rental car (Dutch) | written by hand in the same layout |
+| `kayak_car.eml` | KAYAK "you got a ride" car email | written by hand in the same layout; the rental company's code, one desk for both ends |
 | `vipcars_nl.eml` | VIPCars pick-up reminder (Dutch) | written by hand in the same layout; comma decimals (`THB 4.500,00`) |
 | `booking_partner_offer.eml` | Booking.com confirmation in the newer layout (partner offers: "Confirmation:", "You paid", "See confirmation online") | written by hand in the same layout |
 | `localrent_voucher.eml` | Localrent rental car voucher | written by hand in the same layout; dates `29.12.2026`, prices `100.00 $`, place "town, desk" |

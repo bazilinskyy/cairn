@@ -694,7 +694,56 @@ def _expedia(subject, lines, html, received):
     return Stay("booking", "car", **common, place=place, start=start, end=end or start, price=_price_after(lines, r"Total|Totaal"))
 
 
+def _kayak(subject, lines, html, received):
+    """KAYAK's 'you got a ride' email for a car booked through it (Priceline and others behind it): the rental
+    company's 'Confirmation number:', the company and desk under 'Pick-up location', 'Pick up' and 'Drop off' each
+    with a date and a time. Its emails for flights and hotels have no 'Your car rental details'."""
+    if "Your car rental details" not in lines:
+        return None
+    code = next((m.group(1) for m in (re.match(r"(?i)^confirmation number:\s*([A-Z0-9-]{5,})$", l) for l in lines) if m), None)
+    if not code:
+        return None
+    at = next((i for i, l in enumerate(lines) if re.match(r"(?i)^pick-?up location$", l)), None)
+    company = lines[at + 1] if at is not None and at + 1 < len(lines) else ""
+    common = dict(provider=company or "KAYAK", code=code, type="Rental car")
+    if re.search(r"(?i)cancell?", subject):
+        return Stay("cancel", "car", **common)
+    town = re.search(r"(?i)your car for (.+?)\.?$", next((l for l in lines if re.search(r"(?i)your car for ", l)), ""))
+    place = town.group(1) if town else ""
+    if not place and at is not None and at + 3 < len(lines):  # "San Diego, CA 92154"
+        place = lines[at + 3].split(",")[0]
+    start, end = _after(lines, r"Pick up", received), _after(lines, r"Drop off", received)
+    if not start:
+        return None
+    end = end or start
+
+    def desk(label):  # the company, then its street and town lines up to the vehicle
+        i = next((i for i, l in enumerate(lines) if re.match(rf"(?i)^{label}$", l)), None)
+        if i is None:
+            return "", ""
+        rest = []
+        for l in lines[i + 2:i + 5]:
+            if re.match(r"(?i)^(?:vehicle|car type|pick|drop)", l):
+                break
+            rest.append(l)
+        return lines[i + 1] if i + 1 < len(lines) else "", ", ".join(rest)
+
+    def moment(label, day):  # "Pick up", "Saturday, February 20, 2027", "4:00 pm"
+        i = next((i for i, l in enumerate(lines) if re.match(rf"(?i)^{label}$", l)), None)
+        clock = next((c for c in map(_clock, lines[i + 1:i + 3]) if c), "") if i is not None else ""
+        return f"{day.isoformat()} {clock}".strip()
+
+    pick_at, pick_address = desk(r"pick-?up location")
+    drop_at, drop_address = desk(r"drop-?off location")
+    if not drop_at:  # one desk for both ends
+        drop_at, drop_address = pick_at, pick_address
+    return Stay("booking", "car", place=place, start=start, end=end, pickup=moment("pick up", start),
+                dropoff=moment("drop off", end), pickup_at=pick_at, dropoff_at=drop_at, pickup_address=pick_address,
+                dropoff_address=drop_address, **common)
+
+
 PROVIDERS = {"booking.com": _booking, "airbnb.": _airbnb, "discovercars.com": _discovercars, "vipcars.com": _vipcars,
+             "kayak.com": _kayak,
              "couchsurfing.com": _couchsurfing, "bewelcome.org": _bewelcome, "hostelworld.com": _hostelworld,
              "trip.com": _tripcom, "hotels.com": _hotelscom, "expedia": _expedia,
              **{k: _rental(*v) for k, v in RENTALS.items()}}
@@ -713,7 +762,7 @@ def parse_email(msg):
     s = rule(subject, lines, html, received)
     if s and s.place and not LATIN.search(s.place):
         s = replace(s, hint=_hint(lines))
-    if s and s.what == "car" and s.kind == "booking" and s.start:
+    if s and s.what == "car" and s.kind == "booking" and s.start and not s.pickup:  # (a rule may read them itself)
         times = _car_times(lines, s, received)
         if not (times.get("pickup_address") and times.get("dropoff_address")):  # the voucher PDF may have it
             import ground

@@ -105,6 +105,14 @@ def test_discovercars():
     assert s.link == "https://www.discovercars.com/nl/reservation/show/D000000001/dGVzdA==", s
 
 
+def test_kayak_car():
+    s = load("kayak_car.eml")  # the company's own code, not KAYAK's; one desk for both ends
+    assert (s.kind, s.what, s.provider, s.code, s.place) == ("booking", "car", "Budget", "Q123ABC4567", "Tucson"), s
+    assert (s.start, s.end, s.pickup, s.dropoff) == (date(2027, 3, 10), date(2027, 3, 12), "2027-03-10 09:30", "2027-03-12 18:15"), s
+    assert s.pickup_at == s.dropoff_at == "Budget", s
+    assert s.pickup_address == s.dropoff_address == "100 Example Road, Tucson, AZ 85700", s
+
+
 def test_vipcars():
     s = load("vipcars_nl.eml")
     assert (s.kind, s.what, s.provider, s.code) == ("booking", "car", "VIPCars", "G00000001"), s

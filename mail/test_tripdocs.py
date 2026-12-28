@@ -281,6 +281,12 @@ def test_rental_car_times_and_desks():  # the email's times put the rows among t
         ["✈️ X2: Porto - Eindhoven", "16.11.26 18:00", "", ""], ["", "", "", ""]], texts(g.docs["d1"]["tables"][1])
 
 
+def test_rental_car_at_the_company_own_desk():  # the desk is the company itself: named once
+    car = {"what": "car", "code": "Q1", "place": "Tucson", "start": "2027-03-10", "end": "2027-03-12", "provider": "Budget",
+           "pickup": "2027-03-10 09:30", "pickup_at": "Budget", "pickup_address": "100 Example Road, Tucson, AZ 85700"}
+    assert tripdocs.car_values(car)["comments"] == "Budget (100 Example Road, Tucson, AZ 85700). Booking code: Q1"
+
+
 def test_rental_car_after_the_flight_of_its_day():
     g = FakeGoogle({"d1": {"name": "Portugal 2026", "tables": [rows(PLAN), rows(TRANSPORT, ["✈️ X1: Eindhoven - Faro", "10.12.26 13:45", "", ""])]}})
     car = {"what": "car", "code": "C1", "place": "Faro - Airport", "country": "", "start": "2026-12-10", "end": "2026-12-14",

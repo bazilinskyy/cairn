@@ -489,9 +489,12 @@ def car_values(car):
     address = car.get("dropoff_address" if _back(car) else "pickup_address") or ""
     if address and address.lower() not in where.lower():  # the street address to go to, after the desk's name
         where = f"{where} ({address})" if where else address
+    company = car.get("provider", "")
+    if company and where.lower().startswith(company.lower()):  # the company's own desk: "Dollar (2745 …)", not "Dollar, Dollar (…)"
+        company = ""
     return {"transport": (RETURN if _back(car) else PICK_UP, car.get("link") or None), "date": f"{day:%d.%m.%y}" + (f" {known}" if known else ""),
             "price": "" if _back(car) else car.get("price", ""),
-            "comments": ". ".join(x for x in (", ".join(y for y in (car.get("provider", ""), where) if y), f"Booking code: {car['code']}") if x)}
+            "comments": ". ".join(x for x in (", ".join(y for y in (company, where) if y), f"Booking code: {car['code']}") if x)}
 
 
 def car_transport_row(transport, car):
