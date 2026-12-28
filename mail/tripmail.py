@@ -783,6 +783,17 @@ def open_docs(cfg, dry):
                               cfg.get("trip_docs_shared", []))
 
 
+def local_cancel_by(s, places):
+    """A Stay whose cancel_by carries the email's own UTC offset ("2027-02-15 02:59 +03:00", ZenHotels) with it in
+    the town's time ("2027-02-14 15:59"), as every other cancel_by is; the time as given when the town is unknown."""
+    m = re.fullmatch(r"(\d{4}-\d\d-\d\d \d\d:\d\d) ([+-]\d\d:\d\d)", s.cancel_by or "")
+    if not m:
+        return s
+    tz = ground.town_tz(s.place or "", places)
+    when = datetime.fromisoformat(f"{m.group(1).replace(' ', 'T')}{m.group(2)}")
+    return stays.replace(s, cancel_by=(when.astimezone(ZoneInfo(tz)) if tz else when).strftime("%Y-%m-%d %H:%M"))
+
+
 def note_stay(state, s, now):
     """Keep a booking (or mark it cancelled) in state["stays"]; bookings over for a month are forgotten."""
     reg = state.setdefault("stays", {})
@@ -1224,15 +1235,24 @@ def cancel_todos(state, now):
                  f"{r.get('hotel') or r.get('provider') or ''}, {r['start']} to {r.get('end') or r['start']}. Booking code: {r['code']}".lstrip(", "),
                  f"Free to cancel until {free}." if checked else "When free cancellation ends was not in the email: check it."]
         out["cancel:" + r["code"]] = {"title": title, "when": when, "due": due, "notes": "\n".join(x for x in lines if x),
-                                      "code": r["code"], "link": r.get("link") or ""}
+                                      "code": r["code"], "link": r.get("link") or "", "provider": r.get("provider") or ""}
     return out
 
 
 def yours_already(spec, todos):
-    """Whether one of your open to-dos [(id, title, notes)] is this cancel to-do already: its notes name the booking
-    (code or link) or it has the same title."""
-    return any(title.strip().lower() == spec["title"].lower() or spec["code"] in (notes or "")
-               or (spec["link"] and spec["link"] in (notes or "")) for _, title, notes in todos)
+    """Whether one of your open to-dos [(id, title, notes)] is this cancel to-do already: the same title, the booking's
+    code or link in its notes, or "cancel … in <the town>" with the booking site in its notes ("cancel hotel in San
+    Diego" with a zenhotels.com link, for a ZenHotels hostel there)."""
+    flat = lambda x: re.sub(r"[^a-z0-9]", "", (x or "").lower())
+    town = re.search(r" in (.+)$", spec["title"])
+    for _, title, notes in todos:
+        t = title.strip().lower()
+        if t == spec["title"].lower() or spec["code"] in (notes or "") or (spec["link"] and spec["link"] in (notes or "")):
+            return True
+        if town and spec.get("provider") and t.startswith("cancel ") and t.endswith(" in " + town.group(1).lower()) \
+                and flat(spec["provider"]) in flat(notes):
+            return True
+    return False
 
 
 def claim_todos(state, airports, carriers, airlines):
@@ -1590,6 +1610,7 @@ def run(args, cfg, sec):
     for uid, msg in messages:
         s = msg is not None and stays.parse_email(msg)
         if s:
+            s = local_cancel_by(s, places)
             log(f"uid {uid} {s.what} {s.kind}: {s.provider} {s.place} {s.start}..{s.end} {s.type} {s.price}")
             note_stay(work, s, now())
         if msg is not None and not s:
@@ -1772,10 +1793,11 @@ def reread_stays(args, cfg, sec):
     messages = fetch_new(cfg, sec, {}, since_days=days, query=args.query or STAYS_QUERY)
     log(f"stays: {len(messages)} message(s) of the last {days} days")
     before = json.dumps(work.get("stays", {}), sort_keys=True)
+    towns = load_reference(cfg)[2]
     for uid, msg in messages:
         s = msg is not None and stays.parse_email(msg)
         if s and not isinstance(s, list):
-            note_stay(work, s, now())
+            note_stay(work, local_cancel_by(s, towns), now())
     if cfg.get("stay_names", True):
         name_stays(work, claude_asker(cfg, sec, args.dry_run), args.dry_run)
     airport_desks(work, load_reference(cfg)[0])

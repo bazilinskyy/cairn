@@ -112,6 +112,13 @@ def test_agoda_hotel():  # the web page behind the app link; free until the firs
     assert (s.hotel, s.link) == ("Example Inn Tucson Downtown", "https://www.agoda.com/account/editbooking.html?bookingId=T0=="), s
 
 
+def test_zenhotels_hostel():  # country first in the address; the deadline keeps its own offset for tripmail
+    s = load("zenhotels_hostel.eml")
+    assert (s.kind, s.provider, s.code, s.place, s.country, s.type) == ("booking", "ZenHotels", "800000001", "Tucson", "United States", "Hostel"), s
+    assert (s.start, s.end, s.cancel_by, s.link) == (date(2027, 3, 10), date(2027, 3, 12), "2027-03-07 02:59 +03:00", ""), s
+    assert (s.hotel, s.address) == ("Example Beach - Hostel", "12 Example Street, Tucson, United States"), s
+
+
 def test_kayak_car():
     s = load("kayak_car.eml")  # the company's own code, not KAYAK's; one desk for both ends
     assert (s.kind, s.what, s.provider, s.code, s.place) == ("booking", "car", "Budget", "Q123ABC4567", "Tucson"), s

@@ -774,8 +774,45 @@ def _agoda(subject, lines, html, received):
                 link=web, hotel=_name(hotel), address=address, paid=paid, cancel_by=free)
 
 
+def _zenhotels(subject, lines, html, received):
+    """'Hotel booking confirmation Some Hostel in Some Town no. 800000000': the address country first ('United States
+    of America, Some Town, 1 Some Street, Some Town'), 'Check-in'/'Check-out' with the day over the next lines ('Thu,',
+    '18 February 2027'), and 'You may cancel your reservation without charge until 15 February 2027 02:59*' in the
+    time zone a later '*(GMT+3)' names: cancel_by keeps that offset ("2027-02-15 02:59 +03:00") for tripmail to put
+    in the town's time. No price, and its links sign you in, so none is kept."""
+    m = re.search(r"(?i)\bno\.?\s*(\d{6,})\s*$", subject)
+    if not m:
+        return None
+    common = dict(provider="ZenHotels", code=m.group(1))
+    if re.search(r"(?i)cancel", subject):
+        return Stay("cancel", "stay", **common)
+    hotel = next((re.sub(r"(?i)^booking successful:\s*", "", l) for l in lines if re.match(r"(?i)booking successful:", l)), "")
+    parts = [x.strip() for x in _after(lines, r"Address$").split(",") if x.strip()]
+    country = re.sub(r"(?i)^united states of america$", "United States", parts[0]) if parts else ""
+    place = parts[1] if len(parts) > 1 else ""
+    street = [x for x in parts[2:] if x != place]
+    address = ", ".join(street + [place, country]) if street else ""
+
+    def day(label):
+        at = next((i for i, l in enumerate(lines) if re.fullmatch(label, l, re.I)), None)
+        return _date(" ".join(lines[at + 1:at + 4]), received) if at is not None else None
+
+    free = ""
+    for line in lines:
+        c = re.search(r"(?i)cancel your reservation without charge until\s+(.+?)\*?$", line)
+        if c:
+            free = _moment(c.group(1), received)
+            zone = next((z for z in map(lambda l: re.search(r"GMT\s*([+-])\s*(\d{1,2})(?::?(\d\d))?", l), lines) if z), None)
+            if free and len(free) > 10 and zone:
+                free += f" {zone.group(1)}{int(zone.group(2)):02d}:{zone.group(3) or '00'}"
+            break
+    room = _after(lines, r"Room$")
+    return Stay("booking", "stay", **common, place=place, country=country, start=day(r"Check-in"), end=day(r"Check-out"),
+                type=type_of(hotel, room), hotel=_name(hotel), address=address, cancel_by=free)
+
+
 PROVIDERS = {"booking.com": _booking, "airbnb.": _airbnb, "discovercars.com": _discovercars, "vipcars.com": _vipcars,
-             "kayak.com": _kayak, "agoda.com": _agoda,
+             "kayak.com": _kayak, "agoda.com": _agoda, "zenhotels.com": _zenhotels,
              "couchsurfing.com": _couchsurfing, "bewelcome.org": _bewelcome, "hostelworld.com": _hostelworld,
              "trip.com": _tripcom, "hotels.com": _hotelscom, "expedia": _expedia,
              **{k: _rental(*v) for k, v in RENTALS.items()}}

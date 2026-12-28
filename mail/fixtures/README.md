@@ -40,6 +40,7 @@ tables and wording are the airline's own.
 | `discovercars_nl.eml` | DiscoverCars rental car (Dutch) | written by hand in the same layout |
 | `kayak_car.eml` | KAYAK "you got a ride" car email | written by hand in the same layout; the rental company's code, one desk for both ends |
 | `agoda_hotel.eml` | Agoda hotel booking confirmation | written by hand in the same layout; free cancellation then a non-refundable row |
+| `zenhotels_hostel.eml` | ZenHotels hotel booking confirmation | written by hand in the same layout; the deadline in GMT+3 |
 | `vipcars_nl.eml` | VIPCars pick-up reminder (Dutch) | written by hand in the same layout; comma decimals (`THB 4.500,00`) |
 | `booking_partner_offer.eml` | Booking.com confirmation in the newer layout (partner offers: "Confirmation:", "You paid", "See confirmation online") | written by hand in the same layout |
 | `localrent_voucher.eml` | Localrent rental car voucher | written by hand in the same layout; dates `29.12.2026`, prices `100.00 $`, place "town, desk" |

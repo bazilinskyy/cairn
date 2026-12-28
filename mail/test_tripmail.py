@@ -474,6 +474,9 @@ def test_a_todo_to_cancel_each_new_booking():
     assert "was not in the email" in todo["cancel:6"]["notes"]
     todos, blocks, banners = Store(), Store(), Store()
     todos.mine = [("x1", "cancel flat in Testville", "https://example.com/1")]  # made by you: left alone
+    assert tripmail.yours_already(todo["cancel:6"], [("x2", "cancel hotel in Testville", "https://www.booking.com/x")])
+    assert not tripmail.yours_already(todo["cancel:6"], [("x2", "cancel hotel in Elsewhere", "https://www.booking.com/x")])
+    assert not tripmail.yours_already(todo["cancel:6"], [("x2", "cancel hotel in Testville", "https://agoda.com/x")])
     tripmail.run_extras(state, todos, blocks, banners, test_parse.airports(), now, ["AMS"])
     mine = lambda: sorted(t["title"] for t in todos.items.values() if not t["title"].startswith("cancel one of"))
     assert mine() == ["cancel car in Testville", "cancel flat 2 in Testville", "cancel room in Testville"], mine()
@@ -483,6 +486,13 @@ def test_a_todo_to_cancel_each_new_booking():
     state["stays"]["1"]["cancelled"] = state["stays"]["2"]["cancelled"] = True  # yours is never cancelled here; mine is
     tripmail.run_extras(state, todos, blocks, banners, test_parse.airports(), now, ["AMS"])
     assert "cancel flat 2 in Testville" not in mine() and "remove" in todos.calls[made:]
+
+
+def test_a_deadline_with_its_own_offset_in_the_town_time():
+    s = tripmail.stays.Stay("booking", "stay", "ZenHotels", "8", place="Tucson", cancel_by="2027-03-07 02:59 +03:00")
+    assert tripmail.local_cancel_by(s, {"tucson": "America/Phoenix"}).cancel_by == "2027-03-06 16:59"
+    assert tripmail.local_cancel_by(s, {}).cancel_by == "2027-03-07 02:59"  # the town unknown: as given
+    assert tripmail.local_cancel_by(tripmail.stays.replace(s, cancel_by="2027-03-07 23:59"), {}).cancel_by == "2027-03-07 23:59"
 
 
 def test_note_stay_stamps_a_new_booking_once():

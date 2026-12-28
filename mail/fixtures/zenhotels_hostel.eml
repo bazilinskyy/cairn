@@ -1,0 +1,29 @@
+From: =?utf-8?q?=F0=9F=8C=B4ZenHotels=2Ecom?= <support@news.zenhotels.com>
+Subject: Hotel booking confirmation Example Beach - Hostel in Tucson no. 800000001
+Date: Tue, 01 Dec 2026 03:00:00 +0000
+To: jan.testers@example.com
+Content-Type: text/html; charset="utf-8"
+MIME-Version: 1.0
+
+<table><tr><td>Booking successful: Example Beach - Hostel</td></tr>
+<tr><td>Example Beach - Hostel</td></tr>
+<tr><td>Address</td></tr>
+<tr><td>United States of America, Tucson, 12 Example Street, Tucson</td></tr>
+<tr><td>Booking no.</td></tr>
+<tr><td>800000001</td></tr>
+<tr><td>Room</td></tr>
+<tr><td>Bed in Dorm (shared bathroom) (4 beds)</td></tr>
+<tr><td>Check-in</td></tr>
+<tr><td>Wed,</td></tr>
+<tr><td>10 March 2027</td></tr>
+<tr><td>from 15:00</td></tr>
+<tr><td>Check-out</td></tr>
+<tr><td>Fri,</td></tr>
+<tr><td>12 March</td></tr>
+<tr><td>2027</td></tr>
+<tr><td>until 11:00</td></tr>
+<tr><td>Cancellation policy</td></tr>
+<tr><td>You may cancel your reservation without charge until 7 March 2027 02:59*</td></tr>
+<tr><td>Full reservation cost is charged if cancelled after 7 March 2027 02:59*</td></tr>
+<tr><td>*(GMT+3)</td></tr>
+</table>
