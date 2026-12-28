@@ -631,15 +631,21 @@ def _stub(name):
 
 
 class TripDocs:
-    def __init__(self, google, folder, log, dry=False, skip=()):
+    def __init__(self, google, folder, log, dry=False, skip=(), shared=()):
         self.g, self.folder, self.log, self.dry, self.skip, self.names = google, folder, log, dry, set(skip), {}
+        self.shared = set(shared)  # ids of docs shared with others (trip_docs_shared): never read or written
         self.where = None  # where(town name) -> (lat, lon), for rides whose ends are addresses (ground.place_finder)
         self.created = {}  # doc id -> name of the docs this run made
+
+    def docs(self):
+        """The trip docs in the folder but those shared with others (self.shared): your bookings in their days go into
+        a doc of your own."""
+        return [f for f in self.g.docs_in(self.folder) if f["id"] not in self.shared]
 
     def files(self, today=None):
         """{doc id: name and days}; the empty tables of docs whose trip is not over padded."""
         out = {}
-        for f in self.g.docs_in(self.folder):
+        for f in self.docs():
             self.names[f["id"]] = f["name"]
             doc = self.g.get(f["id"])
             days = span(doc)
@@ -781,6 +787,8 @@ class TripDocs:
         import plan
         reg = state.setdefault("docs", {})
         done = reg.setdefault("done", {})
+        for i in [i for i, d in done.items() if d.get("doc") in self.shared]:  # written in a doc since shared with
+            del done[i]                                                         # others: into one of your own
         desired = wanted(state, airports, now, home, self.skip)
         steps = plan.reconcile(desired, done)
         if not any(steps.values()):
@@ -838,7 +846,7 @@ class TripDocs:
         yet that changed since the last look, but not in the last half hour (the user may still be typing)."""
         reg = state.setdefault("docs", {}).setdefault("priced", {})
         today, cache = now.date(), state["docs"].get("rates") or {}
-        for f in self.g.docs_in(self.folder):
+        for f in self.docs():
             self.names[f["id"]] = f["name"]
             modified = f.get("modifiedTime", "")
             if reg.get(f["id"]) == modified and modified or modified and now - _local(modified) < QUIET:
@@ -868,7 +876,7 @@ class TripDocs:
         than last written (state["docs"]["plugs"]: doc id -> line), so a line you deleted stays away until they change."""
         import plugs
         reg = state.setdefault("docs", {}).setdefault("plugs", {})
-        for f in self.g.docs_in(self.folder):
+        for f in self.docs():
             self.names[f["id"]] = f["name"]
             text = plugs.line(trip_countries(state, airports, f["id"], home))
             if not text or reg.get(f["id"]) == text:
@@ -906,7 +914,7 @@ class TripDocs:
                     it["gone"] = True
         bookings = hashlib.sha256(json.dumps([sorted(state.get("seen", {})), sorted(
             k for k, s in state.get("stays", {}).items() if not s.get("cancelled"))]).encode()).hexdigest()[:16]
-        for f in self.g.docs_in(self.folder):
+        for f in self.docs():
             self.names[f["id"]] = f["name"]
             modified = f.get("modifiedTime", "")
             if reg.get(f["id"]) == [modified, bookings] or modified and now - _local(modified) < QUIET:
@@ -957,7 +965,7 @@ class TripDocs:
         near those places before the trip, as text for Claude ("" when nothing)."""
         reg = state.setdefault("docs", {}).setdefault("suggested", {})
         today, asked = now.date(), 0
-        for f in self.g.docs_in(self.folder):
+        for f in self.docs():
             self.names[f["id"]] = f["name"]
             seen, modified = reg.get(f["id"]), f.get("modifiedTime", "")
             if seen and seen["modified"] == modified or modified and now - _local(modified) < QUIET:

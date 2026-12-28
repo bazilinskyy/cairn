@@ -545,6 +545,7 @@ In the `"tripmail"` sections of `config` and `secret`:
 | `work_calendar_account`, `work_calendar_title` | config | calendar for busy blocks (default `TUe` / `Calendar`) |
 | `home_airports` | config | airports a trip starts from and returns to (default `AMS`, `EIN`, `RTM`) |
 | `trip_docs_skip` | config | booking codes that never go into a trip doc (for example a work trip) |
+| `trip_docs_shared` | config | ids of trip docs shared with others, which tripmail leaves alone (no rows, prices, plugs, suggestions or airport tips): your bookings in their days go into a doc of your own, also those it wrote there before |
 | `trip_docs_template` | config | id of a Google Doc that new trip docs are copies of (`python mail/tripdocs.py template <doc id>` makes one); empty: made from HTML |
 | `trip_docs_folder` | config | id of the Google Drive folder for trip docs (the part after `folders/` in its link); empty: no trip docs |
 | `trip_prices` | config | a line in euros under each price in another currency and a total in euros under each table, in the docs of coming trips (default `true`) |

@@ -177,6 +177,18 @@ def test_flights_go_to_transport_and_a_new_doc():
     assert texts(g.docs["new1"]["tables"][1])[2] == ["", "", "", ""]
 
 
+def test_a_doc_shared_with_others_is_left_alone():  # trip_docs_shared: your bookings in its days get a doc of your own
+    g = FakeGoogle({"d1": {"name": "Faro and more 2027", "tables": [rows(PLAN, ["Faro", "28.02–05.03.27", "", "", ""]), rows(TRANSPORT)]}})
+    state = {"stays": {"4": stay("4", "Faro", "2027-02-28", "2027-03-05")}}
+    tripdocs.TripDocs(g, "folder", lambda m: None).run(state, AIRPORTS, NOW, ["AMS"])
+    assert texts(g.docs["d1"]["tables"][0])[1][2] == "Hostel" and state["docs"]["done"]["stay:4"]["doc"] == "d1"
+    docs = tripdocs.TripDocs(g, "folder", lambda m: None, shared=["d1"])  # shared since: what went there moves
+    docs.run(state, AIRPORTS, NOW, ["AMS"])
+    assert g.created == ["Portugal 2027"] and texts(g.docs["new1"]["tables"][0])[1][:3] == ["Faro", "28.02–05.03.27", "Hostel"]
+    assert texts(g.docs["d1"]["tables"][0])[1][2] == "Hostel"  # the shared doc as it was: tripmail takes nothing out
+    assert [f["id"] for f in docs.docs()] == ["new1"]
+
+
 def test_a_flight_flown_keeps_its_row_while_the_trip_goes_on():
     g = FakeGoogle({"d1": {"name": "Portugal 2026", "tables": [rows(PLAN, ["Faro", "10–12.11.26", "", "", ""]), rows(TRANSPORT)]}})
     seen = {"FR1@2027-02-28": {"flight": "FR1", "dep": "AMS", "arr": "FAO", "dep_local": "2027-02-28T10:00:00",
