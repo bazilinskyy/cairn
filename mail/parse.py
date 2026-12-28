@@ -263,7 +263,8 @@ CODE_LABELS = sorted([
     "confirmation number", "bevestigingscode", "pnr", "booking", "customer reference", "klantreferentie",
     "order number", "order", "bestelnummer", "referentie", "edreams-reserveringsnummer", "boekingsnummer",
     "online inchecknummer"], key=len, reverse=True)
-CODE_RX = re.compile(r"(?i)(?<![\w-])(" + "|".join(map(re.escape, CODE_LABELS)) + r")\b")
+CODE_RX = re.compile(r"(?i)(?<![\w-])(" + "|".join(map(re.escape, CODE_LABELS))
+                     + r"|confirmation(?=\s*#))\b")  # Southwest: "Confirmation # ABC123"
 AGENCIES = {"edreams": "eDreams", "booking.com": "Booking.com", "gotogate": "Gotogate", "kiwi": "Kiwi.com",
             "opodo": "Opodo", "csair": "China Southern", "expedia": "Expedia", "mytrip": "Mytrip", "trip.com": "Trip.com", "budgetair": "BudgetAir"}
 TITLE = r"(?:mr|mrs|ms|miss|dhr|mevr|mw|de heer|mevrouw)"
@@ -404,7 +405,7 @@ def _positional_legs(lines, airlines, airports, cities, year_hint):
 
 LAYOUT_DAY_RX = re.compile(r"^(?:[A-Z][a-z]{2},? )?(\d{1,2} [A-Z][a-z]{2} \d{4}) \| ([A-Z0-9]{2} ?\d{1,4}) \|")
 STOP_TIME_RX = re.compile(r"^([A-Z]{3})\s*(\d{1,2}):(\d{2})(?:\s*\+(\d))?$")
-SENDER_AIRLINE = {"flyfrontier": "F9"}  # emails that give the flight number without the airline's code ("#1000")
+SENDER_AIRLINE = {"flyfrontier": "F9", "southwest": "WN"}  # emails that give the flight number without the airline's code ("#1000")
 
 
 def _clock12(text):
@@ -436,7 +437,8 @@ def _layout_legs(sender, html, lines):
     'LAX23:10', the duration, 'HKG06:20+2' (days after the departure date). Xiamen Airlines: the date '12/ May/
     2027' once per journey, each flight's number in its own span (the text runs it into the aircraft: 'MF1000737'),
     then a time and '(CAN)' per stop. Frontier: 'Outbound Trip: 05/14/2027' (month first), '#1000', 'Departs',
-    'DEN', '09:10 AM', …, 'Arrives', 'PHX', '10:25 AM'."""
+    'DEN', '09:10 AM', …, 'Arrives', 'PHX', '10:25 AM'. Southwest the same with 'Monday, 02/22/2027', 'DEPARTS',
+    'SAN 07:40PM' (code and time on one line)."""
     out = []
     for i, line in enumerate(lines):
         m = LAYOUT_DAY_RX.match(line.strip())
@@ -467,13 +469,17 @@ def _layout_legs(sender, html, lines):
         flights, day, f, stop = [], None, None, {}
         for i, line in enumerate(x.strip() for x in lines):
             nxt = [x.strip() for x in lines[i + 1:i + 3]]
-            m = re.match(r"(?i)^(?:outbound|return|inbound)?\s*trip:\s*(\d{1,2})/(\d{1,2})/(\d{4})$", line)
+            m = re.match(r"(?i)^(?:(?:outbound|return|inbound)?\s*trip:|[a-z]+day,)\s*(\d{1,2})/(\d{1,2})/(\d{4})$", line)
             if m:
                 day = datetime(int(m.group(3)), int(m.group(1)), int(m.group(2)))
             elif re.fullmatch(r"#\d{1,4}", line):
                 f, stop = code + line[1:], {}
-            elif line.lower() in ("departs", "arrives") and len(nxt) == 2 and re.fullmatch(r"[A-Z]{3}", nxt[0]) and _clock12(nxt[1]):
-                stop[line.lower()] = (nxt[0], _clock12(nxt[1]))
+            elif line.lower() in ("departs", "arrives") and len(nxt) == 2 and (
+                    (re.fullmatch(r"[A-Z]{3}", nxt[0]) and _clock12(nxt[1])) or re.fullmatch(r"[A-Z]{3} \S+", nxt[0])):
+                at, clock = nxt[0].split(" ", 1) if " " in nxt[0] else nxt
+                if not _clock12(clock):
+                    continue
+                stop[line.lower()] = (at, _clock12(clock))
                 if f and day and len(stop) == 2:
                     flights.append((f, stop["departs"][0], stop["arrives"][0], day, stop["departs"][1], stop["arrives"][1]))
                     f, stop = None, {}

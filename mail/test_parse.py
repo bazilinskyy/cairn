@@ -381,6 +381,11 @@ def test_airline_layouts():
                 "Arrives", "PHX", "10:25 AM", "Phoenix"]
     assert [(l.flight, l.dep, l.arr, l.dep_local, l.arr_local) for l in parse._layout_legs("flights@t.flyfrontier.com", "", frontier)] == [
         ("F91000", "DEN", "PHX", datetime(2027, 5, 14, 9, 10), datetime(2027, 5, 14, 10, 25))]
+    southwest = ["Confirmation # QZX9KT", "Flight:", "Thursday, 05/20/2027", "Est. Travel Time: 2h 05m", "Basic",
+                 "FLIGHT", "WN", "#1234", "DEPARTS", "OAK 08:15PM", "Oakland", "ARRIVES", "PHX 11:20PM", "Phoenix"]
+    assert [(l.flight, l.dep, l.arr, l.dep_local, l.arr_local) for l in parse._layout_legs("southwestairlines@ifly.southwest.com", "", southwest)] == [
+        ("WN1234", "OAK", "PHX", datetime(2027, 5, 20, 20, 15), datetime(2027, 5, 20, 23, 20))]
+    assert parse._codes(southwest, {"WN": ("WN",)})[0] == ["QZX9KT"]
     assert parse._passengers(["Passenger information", "Mr Testers Jan (Adult)", "Green Member CX000****000"], []) == ["Mr Testers Jan"]
 
 
