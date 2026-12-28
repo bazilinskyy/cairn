@@ -1,0 +1,32 @@
+From: Agoda Customer Service <no-reply@agoda.com>
+Subject: Booking confirmation with Agoda - Booking ID: 1800000001
+Date: Tue, 01 Dec 2026 03:00:00 +0000
+To: jan.testers@example.com
+Content-Type: text/html; charset="utf-8"
+MIME-Version: 1.0
+
+<table><tr><td>Your booking is now confirmed!</td></tr>
+<tr><td>Hi Jan Testers,</td></tr>
+<tr><td>For reference, your booking ID is 1800000001. To view, cancel, or modify your booking, use our easy self service.</td></tr>
+<tr><td><a href="http://agoda.onelink.me/1?pid=redirect&amp;af_dp=agoda%3A%2F%2Fmmb%3FbookingToken%3DT0&amp;af_web_dp=https%3A%2F%2Fwww.agoda.com%2Faccount%2Feditbooking.html%3FbookingId%3DT0%3D%3D&amp;af_r=x">Manage my booking</a></td></tr>
+<tr><td>Example Inn Tucson Downtown</td></tr>
+<tr><td>12 Example Street, Tucson (AZ), United States, 85700</td></tr>
+<tr><td>Directions</td></tr>
+<tr><td>Check in</td></tr>
+<tr><td>Wednesday March 10, 2027</td></tr>
+<tr><td>(after 15:00)</td></tr>
+<tr><td>Check out</td></tr>
+<tr><td>Friday March 12, 2027</td></tr>
+<tr><td>(before 11:00)</td></tr>
+<tr><td>Room type</td></tr>
+<tr><td>1 Queen Bed, Non-Smoking</td></tr>
+<tr><td>Price Now</td></tr>
+<tr><td>USD 120.50</td></tr>
+<tr><td>Includes taxes and fees</td></tr>
+<tr><td>You will pay online on March 6, 2027.</td></tr>
+<tr><td>Cancellation Policy</td></tr>
+<tr><td>Free Cancellation</td></tr>
+<tr><td>Until 7 March 11:59pm (Tucson (AZ) time)</td></tr>
+<tr><td>Non-Refundable</td></tr>
+<tr><td>From 8 March 12:00am (Tucson (AZ) time)</td></tr>
+</table>

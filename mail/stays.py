@@ -742,8 +742,40 @@ def _kayak(subject, lines, html, received):
                 dropoff_address=drop_address, **common)
 
 
+def _agoda(subject, lines, html, received):
+    """'Booking confirmation with Agoda - Booking ID: 1800000000': the hotel and its address after 'Manage my booking',
+    'Check in'/'Check out' each with its day on the next line, 'Price Now' then 'USD 67.64', and free cancellation as
+    'Free Cancellation' then 'Until 19 February 11:59pm (Town time)'. The link is the web page behind its app link
+    (af_web_dp). A subject that says it is cancelled cancels it."""
+    m = re.search(r"(?i)booking id:?\s*(\d{6,})", subject)
+    if not m:
+        return None
+    common = dict(provider="Agoda", code=m.group(1))
+    if re.search(r"(?i)cancel", subject):
+        return Stay("cancel", "stay", **common)
+    at = next((i for i, l in enumerate(lines) if re.fullmatch(r"(?i)manage my booking", l)), None)
+    if at is None or at + 2 >= len(lines):
+        return None
+    hotel, address = lines[at + 1], lines[at + 2]
+    parts = [re.sub(r"\s*\(.*?\)", "", x).strip() for x in address.split(",")]
+    parts = [x for x in parts if x and not re.search(r"\d", x)]  # the street and the postcode out
+    place, country = (parts[-2], parts[-1]) if len(parts) >= 2 else ((parts or [""])[0], "")
+    room = _after(lines, r"Room type$")
+    free = next((_moment(re.sub(r"(?i)^until\s+", "", lines[i + 1]), received) for i, l in enumerate(lines[:-1])
+                 if re.fullmatch(r"(?i)free cancell?ation", l) and re.match(r"(?i)until\b", lines[i + 1])), "")
+    if not free and re.search(r"(?i)\bnon-refundable\b", "\n".join(lines)) and not re.search(r"(?i)free cancell?ation", "\n".join(lines)):
+        free = "no"
+    web = next((unquote(x.group(1)) for u, _ in _links(html) for x in [re.search(r"af_web_dp=([^&]+)", u)] if x), "")
+    text = "\n".join(lines)
+    paid = "later" if re.search(r"(?i)you will pay online on|chosen to pay later", text) else \
+        "property" if re.search(r"(?i)pay (?:at|to) the (?:hotel|property)", text) else ""
+    return Stay("booking", "stay", **common, place=place, country=country, start=_after(lines, r"Check in$", received),
+                end=_after(lines, r"Check out$", received), type=type_of(hotel, room), price=_price_after(lines, r"Price Now"),
+                link=web, hotel=_name(hotel), address=address, paid=paid, cancel_by=free)
+
+
 PROVIDERS = {"booking.com": _booking, "airbnb.": _airbnb, "discovercars.com": _discovercars, "vipcars.com": _vipcars,
-             "kayak.com": _kayak,
+             "kayak.com": _kayak, "agoda.com": _agoda,
              "couchsurfing.com": _couchsurfing, "bewelcome.org": _bewelcome, "hostelworld.com": _hostelworld,
              "trip.com": _tripcom, "hotels.com": _hotelscom, "expedia": _expedia,
              **{k: _rental(*v) for k, v in RENTALS.items()}}

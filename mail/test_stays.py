@@ -105,6 +105,13 @@ def test_discovercars():
     assert s.link == "https://www.discovercars.com/nl/reservation/show/D000000001/dGVzdA==", s
 
 
+def test_agoda_hotel():  # the web page behind the app link; free until the first "Until" after "Free Cancellation"
+    s = load("agoda_hotel.eml")
+    assert (s.kind, s.what, s.provider, s.code, s.place, s.country) == ("booking", "stay", "Agoda", "1800000001", "Tucson", "United States"), s
+    assert (s.start, s.end, s.type, s.price, s.paid, s.cancel_by) == (date(2027, 3, 10), date(2027, 3, 12), "Hotel", "120.50 USD", "later", "2027-03-07 23:59"), s
+    assert (s.hotel, s.link) == ("Example Inn Tucson Downtown", "https://www.agoda.com/account/editbooking.html?bookingId=T0=="), s
+
+
 def test_kayak_car():
     s = load("kayak_car.eml")  # the company's own code, not KAYAK's; one desk for both ends
     assert (s.kind, s.what, s.provider, s.code, s.place) == ("booking", "car", "Budget", "Q123ABC4567", "Tucson"), s

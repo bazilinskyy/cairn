@@ -426,7 +426,7 @@ In short:
 - Adds the same flight to **Cairn**
 - Also adds **trains, buses and ferries** to the calendar, for example `🚆 EC9236: Breda - Bruxelles Midi` or `🚌 Lisboa (Oriente) - Porto (Campanhã)`, and to Cairn's map
 - Follows **schedule changes, rebookings and cancellations**
-- Reads **hotel, hostel, Airbnb and rental car** bookings (Booking.com, Airbnb, Hostelworld, Trip.com, Hotels.com, Expedia, DiscoverCars, VIPCars, Localrent, KAYAK, Rentalcars.com, Holiday Autos, Hertz and other brokers) for the trip docs and Cairn's map
+- Reads **hotel, hostel, Airbnb and rental car** bookings (Booking.com, Airbnb, Hostelworld, Trip.com, Hotels.com, Agoda, Expedia, DiscoverCars, VIPCars, Localrent, KAYAK, Rentalcars.com, Holiday Autos, Hertz and other brokers) for the trip docs and Cairn's map
 - Keeps **one Google Doc per trip** in a Drive folder: the Plan table gets each stay, the Transport table each flight, train, bus, ferry and rental car, without changing what you wrote (see [Trip docs](#trip-docs))
 - **Suggests things to do and an itinerary** in the doc of each coming trip, by Claude, written again whenever the doc changes
 - For every flight: a **check-in to-do in Things**, scheduled the day before, with the airline's check-in link; a **busy block in your work calendar** from 2 hours before departure to 1 hour after landing; and an all-day **trip banner** ("Tenerife", "Portugal") over each trip
@@ -444,7 +444,7 @@ Every hour tripmail reads the Gmail messages that arrived since its last run. Fo
 | **Rebooking** | The old flight is deleted from both places and the new one created with a `Rebooked from KL1234 on 2026-11-16` note. |
 | **Cancellation** | The event and the Cairn flight are deleted. |
 | **Train, bus or ferry ticket** | One calendar event per journey and the same trip in Cairn, for the map. Cancellations delete both, also when the email gives only the booking number. |
-| **Hotel, Airbnb or rental car** | Booking.com, Airbnb, Hostelworld, Trip.com and Hotels.com stays, Expedia, DiscoverCars, VIPCars, Localrent and KAYAK rental cars, and those of other car rental brokers and companies (Rentalcars.com, Holiday Autos, Argus Car Hire, eDreams Cars, Stressfree Car Rental, BSP Auto, EconomyBookings, QEEQ, Hertz, Thrifty, Goldcar), go into the trip docs (below) and to Cairn's map, not the calendar. Their cancellations undo that. |
+| **Hotel, Airbnb or rental car** | Booking.com, Airbnb, Hostelworld, Trip.com, Hotels.com and Agoda stays, Expedia, DiscoverCars, VIPCars, Localrent and KAYAK rental cars, and those of other car rental brokers and companies (Rentalcars.com, Holiday Autos, Argus Car Hire, eDreams Cars, Stressfree Car Rental, BSP Auto, EconomyBookings, QEEQ, Hertz, Thrifty, Goldcar), go into the trip docs (below) and to Cairn's map, not the calendar. Their cancellations undo that. |
 | **Anything else** | Ignored: check-in reminders, boarding passes, price alerts, surveys, newsletters, "choose an option" emails, replies and forwards. |
 
 Each event:
