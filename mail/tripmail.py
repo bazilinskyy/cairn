@@ -790,6 +790,8 @@ def note_stay(state, s, now):
         new = {k: v.isoformat() if hasattr(v, "isoformat") else v for k, v in s.__dict__.items() if k != "kind"}
         old = reg.get(s.code, {})
         reg[s.code] = {**old, **{k: v or old.get(k, v) for k, v in new.items()}}
+        if not old:  # first seen now: only such bookings get a to-do to cancel them (cancel_todos)
+            reg[s.code]["noted"] = now.isoformat(timespec="minutes")
         reg[s.code].pop("cancelled", None)
         named = old.get("named", {})
         if named.get("town") and reg[s.code]["place"] == named.get("from"):  # its English name (name_stays) kept
@@ -964,8 +966,8 @@ def sync_codes(state, con, today):
 
 
 def _ahead(kind, spec, now):
-    if kind == "todos":
-        return spec["when"] >= now.date().isoformat()
+    if kind == "todos":  # until it is due: a booking cancelled after its to-do's day still takes the to-do away
+        return max(spec["when"], spec.get("due", "")) >= now.date().isoformat()
     if kind == "blocks":
         return datetime.fromisoformat(spec[0]) > now.astimezone()
     return spec["end"] >= now.date().isoformat()
@@ -1185,6 +1187,54 @@ def double_todos(state, now):
     return out
 
 
+def cancel_deadline(cancel_by):
+    """The day a to-do to cancel is due, from "YYYY-MM-DD HH:MM" when it stops being free: that day when it is free
+    until 23:59, else the day before (your way of keeping them)."""
+    day = date.fromisoformat(cancel_by[:10])
+    return (day if cancel_by[11:16] == "23:59" else day - timedelta(days=1)).isoformat()
+
+
+def cancel_todos(state, now):
+    """{"cancel:" + code: spec}: "cancel flat in Faro" (the stay's type, "car" for a rental car; "flat 2 in Faro" for
+    a second one) for each booking first seen since this came in (its "noted" stamp), not cancelled, not yet begun,
+    free to cancel: due on the day free cancellation ends (cancel_deadline; for a car with no such day, its pick-up,
+    which rental desks keep free until then), scheduled the day before; the booking's link in its notes. A booking
+    that cannot be cancelled for free ("no") gets none, nor one whose deadline is past."""
+    today = now.date().isoformat()
+    rows = sorted((r for r in state.get("stays", {}).values() if r.get("noted") and not r.get("cancelled") and r.get("code")
+                   and r.get("what") in ("stay", "car") and (r.get("start") or "") > today and r.get("cancel_by") != "no"),
+                  key=lambda r: (r["noted"], r["code"]))
+    out, used = {}, {}
+    for r in rows:
+        free = r.get("cancel_by") or ""
+        if not re.match(r"\d{4}-\d\d-\d\d", free):
+            free = (r.get("pickup") or "") if r["what"] == "car" else ""
+        checked = bool(r.get("cancel_by"))
+        if not re.match(r"\d{4}-\d\d-\d\d", free):  # no deadline known: the day before the first night
+            free, checked = r["start"] + " 00:00", False
+        due = cancel_deadline(free)
+        if due < today:
+            continue
+        kind = "car" if r["what"] == "car" else (r.get("type") or "booking").lower()
+        base = (kind, r.get("place") or r.get("provider") or "")
+        used[base] = used.get(base, 0) + 1
+        title = f"cancel {kind}" + (f" {used[base]}" if used[base] > 1 else "") + (f" in {base[1]}" if base[1] else "")
+        when = max(today, (date.fromisoformat(due) - timedelta(days=1)).isoformat())
+        lines = [r.get("link") or "",
+                 f"{r.get('hotel') or r.get('provider') or ''}, {r['start']} to {r.get('end') or r['start']}. Booking code: {r['code']}".lstrip(", "),
+                 f"Free to cancel until {free}." if checked else "When free cancellation ends was not in the email: check it."]
+        out["cancel:" + r["code"]] = {"title": title, "when": when, "due": due, "notes": "\n".join(x for x in lines if x),
+                                      "code": r["code"], "link": r.get("link") or ""}
+    return out
+
+
+def yours_already(spec, todos):
+    """Whether one of your open to-dos [(id, title, notes)] is this cancel to-do already: its notes name the booking
+    (code or link) or it has the same title."""
+    return any(title.strip().lower() == spec["title"].lower() or spec["code"] in (notes or "")
+               or (spec["link"] and spec["link"] in (notes or "")) for _, title, notes in todos)
+
+
 def claim_todos(state, airports, carriers, airlines):
     """{"claim:..." : spec}: a to-do for each journey (or flight leaving Vietnam) that gives a right to compensation
     (claims.py), scheduled the day its landing was known. The time first booked comes from the leg tripmail made."""
@@ -1221,6 +1271,8 @@ def run_extras(state, todos, blocks, banners, airports, now, home, work_tz="Euro
         todos_wanted.update(entry_todos(known, airports, now, home))
     todos_wanted.update(claimed or {})
     todos_wanted.update(double_todos(state, now))
+    cancels = cancel_todos(state, now)
+    todos_wanted.update(cancels)
     want = {"todos": todos_wanted,
             "blocks": {k: [t.isoformat() for t in b] for k, r in rides.items()
                        for b in [plan.block(r, airports)] if plan.in_work_hours(*b, work_tz) and not blocks.busy_all_day(*b)},
@@ -1229,7 +1281,13 @@ def run_extras(state, todos, blocks, banners, airports, now, home, work_tz="Euro
     for kind, store in (("todos", todos), ("blocks", blocks), ("banners", banners)):
         owned, desired = state.setdefault(kind, {}), want[kind]
         steps = plan.reconcile(desired, owned)
+        mine = None
         for i in steps["create"]:
+            if kind == "todos" and i in cancels:  # one you made yourself stays yours: never changed or cancelled here
+                mine = todos.open_todos() if mine is None else mine
+                if yours_already(desired[i], mine):
+                    owned[i] = {"ref": None, "spec": desired[i]}
+                    continue
             owned[i] = {"ref": store.create(desired[i]), "spec": desired[i]}
         for i in steps["update"]:
             if owned[i]["ref"]:

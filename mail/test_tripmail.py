@@ -392,6 +392,10 @@ class Store:
         del self.items[ref]
 
     busy = ()  # days (YYYY-MM-DD) with an all-day "Busy" event in the work calendar
+    mine = ()  # your own open to-dos: (id, title, notes)
+
+    def open_todos(self):
+        return list(self.mine)
 
     def busy_all_day(self, start, end):
         return any(start.date().isoformat() <= d <= end.date().isoformat() for d in self.busy)
@@ -444,6 +448,50 @@ def test_two_bookings_for_one_night_give_a_todo():
     state["stays"]["2"]["cancelled"] = True
     tripmail.run_extras(state, todos, blocks, banners, test_parse.airports(), now, ["AMS"])
     assert todos.calls == ["create", "remove"] and todos.items == {}
+
+
+def test_a_todo_to_cancel_each_new_booking():
+    row = lambda code, kind, start, **more: {"what": "stay", "provider": "Booking.com", "code": code, "place": "Testville",
+                                             "type": kind, "start": start, "end": "2026-11-20", "noted": "2026-10-22T08:00", **more}
+    state = {"stays": {
+        "1": row("1", "Flat", "2026-11-10", cancel_by="2026-11-08 23:59", link="https://example.com/1"),  # due that day
+        "2": row("2", "Flat", "2026-11-12", cancel_by="2026-11-09 18:00", noted="2026-10-22T09:00"),     # the day before
+        "3": row("3", "Hotel", "2026-11-12", cancel_by="no"),                     # not free to cancel: none
+        "4": {**row("4", "Hotel", "2026-11-12", cancel_by="2026-11-01 23:59"), "noted": ""},  # from before: none
+        "5": {**row("5", "Rental car", "2026-11-14"), "what": "car", "provider": "Testcars", "pickup": "2026-11-14 10:00"},
+        "6": row("6", "Room", "2026-11-15"),                                     # no deadline known
+        "7": row("7", "Room", "2026-11-15", cancel_by="2026-10-20 23:59", noted="2026-10-22T10:00"),  # already past
+    }}
+    now = tripmail.datetime(2026, 10, 22, 8, 0)
+    todo = tripmail.cancel_todos(state, now)
+    got = {k: (s["title"], s["when"], s["due"]) for k, s in todo.items()}
+    assert got == {"cancel:1": ("cancel flat in Testville", "2026-11-07", "2026-11-08"),
+                   "cancel:2": ("cancel flat 2 in Testville", "2026-11-07", "2026-11-08"),
+                   "cancel:5": ("cancel car in Testville", "2026-11-12", "2026-11-13"),
+                   "cancel:6": ("cancel room in Testville", "2026-11-13", "2026-11-14")}, got
+    assert todo["cancel:1"]["notes"].splitlines()[0] == "https://example.com/1"
+    assert "Free to cancel until 2026-11-08 23:59." in todo["cancel:1"]["notes"]
+    assert "was not in the email" in todo["cancel:6"]["notes"]
+    todos, blocks, banners = Store(), Store(), Store()
+    todos.mine = [("x1", "cancel flat in Testville", "https://example.com/1")]  # made by you: left alone
+    tripmail.run_extras(state, todos, blocks, banners, test_parse.airports(), now, ["AMS"])
+    mine = lambda: sorted(t["title"] for t in todos.items.values() if not t["title"].startswith("cancel one of"))
+    assert mine() == ["cancel car in Testville", "cancel flat 2 in Testville", "cancel room in Testville"], mine()
+    made = len(todos.calls)
+    tripmail.run_extras(state, todos, blocks, banners, test_parse.airports(), now, ["AMS"])
+    assert len(todos.calls) == made  # nothing changed: no calls
+    state["stays"]["1"]["cancelled"] = state["stays"]["2"]["cancelled"] = True  # yours is never cancelled here; mine is
+    tripmail.run_extras(state, todos, blocks, banners, test_parse.airports(), now, ["AMS"])
+    assert "cancel flat 2 in Testville" not in mine() and "remove" in todos.calls[made:]
+
+
+def test_note_stay_stamps_a_new_booking_once():
+    state, now = {}, tripmail.datetime(2026, 10, 22, 8, 0)
+    s = tripmail.stays.Stay("booking", "stay", provider="Booking.com", code="9", place="Testville",
+                            start=tripmail.date(2026, 11, 10), end=tripmail.date(2026, 11, 12))
+    tripmail.note_stay(state, s, now)
+    tripmail.note_stay(state, s, tripmail.datetime(2026, 10, 25, 8, 0))  # read again later
+    assert state["stays"]["9"]["noted"] == "2026-10-22T08:00"
 
 
 def test_coming_bookings_set_beside_cairn():
