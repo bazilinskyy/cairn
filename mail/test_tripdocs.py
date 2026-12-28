@@ -270,13 +270,14 @@ def test_rental_car_times_and_desks():  # the email's times put the rows among t
            "type": "Rental car", "price": "50€", "link": "https://example.com/car", "provider": "Carly"}
     state = {"stays": {"D1": car}, "docs": {"done": {"car:D1": {"doc": "d1", "spec": {
         k: car[k] for k in ("what", "code", "place", "country", "start", "end", "type", "price", "link")}}}}}
-    car.update(pickup="2026-11-12 09:30", dropoff="2026-11-16 12:00", pickup_at="Faro, Rua Nova 1", dropoff_at="Porto Airport")
+    car.update(pickup="2026-11-12 09:30", dropoff="2026-11-16 12:00", pickup_at="Faro, Rua Nova 1", dropoff_at="Porto Airport",
+               dropoff_address="Porto Airport, Porto")
     tripdocs.TripDocs(g, "folder", lambda m: None).run(state, AIRPORTS, NOW, ["AMS"])
     assert texts(g.docs["d1"]["tables"][1])[1:] == [
         ["✈️ X1: Eindhoven - Faro", "10.11.26 13:45", "", ""],
         ["🚗 Pick up the car", "12.11.26 09:30", "50€", "Carly, Faro, Rua Nova 1. Booking code: D1"],
         ["✈️ X3: Faro - Porto", "16.11.26 08:00", "", ""],
-        ["🚗 Return the car", "16.11.26 12:00", "", "Carly, Porto Airport. Booking code: D1"],
+        ["🚗 Return the car", "16.11.26 12:00", "", "Carly, Porto Airport (Porto Airport, Porto). Booking code: D1"],
         ["✈️ X2: Porto - Eindhoven", "16.11.26 18:00", "", ""], ["", "", "", ""]], texts(g.docs["d1"]["tables"][1])
 
 

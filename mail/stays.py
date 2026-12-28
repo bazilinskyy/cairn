@@ -31,6 +31,8 @@ class Stay:
     dropoff: str = ""  # and its drop-off
     pickup_at: str = ""   # the desk as the email names it: "Nha Trang, Rental office", "Centrum, Porto, Portugal"
     dropoff_at: str = ""
+    pickup_address: str = ""   # the desk's street address, from the email or its PDF ("48 Some Street, Town")
+    dropoff_address: str = ""
     hint: str = ""     # for a place named only in another script ("北角"): the email's words around it (a listing's
                        # title, the host's country calling code), for tripmail to ask its English name (name_stays)
 
@@ -405,14 +407,12 @@ def _clock(text):
     return f"{h:02d}:{m.group(2)}"
 
 
-def _car_times(lines, car, received):
-    """{"pickup", "dropoff", "pickup_at", "dropoff_at"} of a rental car: the lines after its pick-up and drop-off
-    labels, up to the other label, give the time (the day is the booking's) and the desk; what is not found is ""."""
+def _car_blocks(lines, car, received):
+    """{"pickup": lines, "dropoff": lines}: the lines from a rental car's pick-up (drop-off) label to the other label,
+    at most six, the label's own words left out; a block that names another day than the booking's is not this car's."""
     out = {}
     for key, label, other, day in (("pickup", PICK_UP, DROP_OFF, car.start), ("dropoff", DROP_OFF, PICK_UP, car.end)):
-        if not day:
-            continue
-        i = next((i for i, l in enumerate(lines) if re.match(rf"(?i)^(?:{label})\b", l)), None)
+        i = next((i for i, l in enumerate(lines) if re.match(rf"(?i)^(?:{label})\b", l)), None) if day else None
         if i is None:
             continue
         near = [re.sub(rf"(?i)^(?:{label})\b[^:|]*?[:|]?\s*", "", lines[i])]
@@ -421,15 +421,50 @@ def _car_times(lines, car, received):
                 break
             near.append(l)
         when = next((d for d in (_date(x, received) for x in near if x) if d), None)
-        if when and when != day:  # another day than the booking's: not this block
-            continue
+        if not when or when == day:
+            out[key] = (day, near)
+    return out
+
+
+BRACKETED = re.compile(r"\(\s*([^()]*\d[^()]*,[^()]*?)\s*\)")  # "Rental office ( 48 Some Street, Town, Province )"
+NUMERIC_DATE = re.compile(r"\d{1,4}[./-]\d{1,2}[./-]\d{2,4}")
+
+
+def _desk_address(near, received):
+    """The desk's street address among a pick-up's or drop-off's lines: one in brackets after the desk's name, or a
+    line of its own with a house number and a comma ("Rua Nova 12, Faro"); not a date, time, amount, phone or label
+    ("Te betalen bedrag: THB 4.500,00"). "" when none."""
+    for x in near:
+        m = BRACKETED.search(x)
+        if m:
+            return " ".join(m.group(1).split())
+    near = [re.sub(r"(?i)^(?:adres|address|adresse|direcci[oó]n|morada|indirizzo|anschrift)\b\s*:?\s*", "", x) for x in near]
+    for x in near:
+        if ("," in x and re.search(r"\b\d{1,5}[A-Za-z]?\b", NUMERIC_DATE.sub("", TIME.sub("", x))) and re.search(r"[^\W\d_]{3}", x)
+                and not _date(x, received) and len(x) <= 120
+                and not re.search(r"(?i)\+\d|@|https?:|:\s|\d[.,]\d{2}(?!\d)|\b(?:time|tijd|hours|uren|open)\b", x)):
+            return " ".join(x.split())
+    return ""
+
+
+def _car_times(lines, car, received, pdf=()):
+    """{"pickup", "dropoff", "pickup_at", "dropoff_at", "pickup_address", "dropoff_address"} of a rental car: the
+    lines after its pick-up and drop-off labels give the time (the day is the booking's), the desk and its street
+    address; the address also from the voucher PDF (pdf: its lines; Localrent's has it, its email not). What is not
+    found is ""."""
+    out = {}
+    for key, (day, near) in _car_blocks(lines, car, received).items():
         clock = next((c for c in map(_clock, near) if c), "")
         out[key] = f"{day.isoformat()} {clock}".strip()
-        desk = next((re.sub(r"^[\s,.|-]+|[\s,.|-]+$", "", TIME.sub("", re.sub(r"\d{1,4}[./-]\d{1,2}[./-]\d{2,4}", "", x)))
-                     for x in near if x and re.search(r"[^\W\d_]{3}", re.sub(r"\d{1,4}[./-]\d{1,2}[./-]\d{2,4}", "", x))
+        desk = next((re.sub(r"^[\s,.|-]+|[\s,.|-]+$", "", TIME.sub("", NUMERIC_DATE.sub("", BRACKETED.sub("", x))))
+                     for x in near if x and re.search(r"[^\W\d_]{3}", NUMERIC_DATE.sub("", x))
                      and not _date(x, received) and not re.search(r"(?i)\b(?:time|tijd|date|datum|hours|uren)\b|@|https?:", x)
                      and len(x) <= 80), "")
         out[key + "_at"] = desk
+        out[key + "_address"] = _desk_address(near, received)
+    for key, (day, near) in (_car_blocks(list(pdf), car, received).items() if pdf else ()):
+        if not out.get(key + "_address"):
+            out[key + "_address"] = _desk_address(near, received)
     return out
 
 
@@ -679,7 +714,11 @@ def parse_email(msg):
     if s and s.place and not LATIN.search(s.place):
         s = replace(s, hint=_hint(lines))
     if s and s.what == "car" and s.kind == "booking" and s.start:
-        s = replace(s, **_car_times(lines, s, received))
+        times = _car_times(lines, s, received)
+        if not (times.get("pickup_address") and times.get("dropoff_address")):  # the voucher PDF may have it
+            import ground
+            times = _car_times(lines, s, received, ground.pdf_lines(msg))
+        s = replace(s, **times)
     return s if s and s.code else None
 
 

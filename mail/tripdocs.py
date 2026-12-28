@@ -486,6 +486,9 @@ def car_values(car):
     day, clock = car_moment(car)
     known = (car.get("dropoff" if _back(car) else "pickup") or "")[11:16]
     where = car.get("dropoff_at" if _back(car) else "pickup_at") or car.get("place", "")
+    address = car.get("dropoff_address" if _back(car) else "pickup_address") or ""
+    if address and address.lower() not in where.lower():  # the street address to go to, after the desk's name
+        where = f"{where} ({address})" if where else address
     return {"transport": (RETURN if _back(car) else PICK_UP, car.get("link") or None), "date": f"{day:%d.%m.%y}" + (f" {known}" if known else ""),
             "price": "" if _back(car) else car.get("price", ""),
             "comments": ". ".join(x for x in (", ".join(y for y in (car.get("provider", ""), where) if y), f"Booking code: {car['code']}") if x)}
@@ -589,7 +592,7 @@ def pick_doc(files, start, end):
 
 # --- one run: what should be in the docs, and making it so ---
 
-CAR_KEYS = ("provider", "pickup", "dropoff", "pickup_at", "dropoff_at")
+CAR_KEYS = ("provider", "pickup", "dropoff", "pickup_at", "dropoff_at", "pickup_address", "dropoff_address")
 
 
 def wanted(state, airports, now, home, skip=()):

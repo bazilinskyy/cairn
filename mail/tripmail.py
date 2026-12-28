@@ -716,13 +716,39 @@ def car_events(state, places, now):
             if not day or day < today or side == "back" and s.get("end", s["start"]) == s["start"] and not clock:
                 continue
             tz = ground.town_tz(s.get("place") or "", places) or zone(date.fromisoformat(day), "arr" if side == "up" else "dep")
-            desk, place = s.get(key + "_at") or "", s.get("place") or ""
-            where = desk if not place or place.lower() in desk.lower() else ", ".join(x for x in (desk, place) if x)
+            desk = s.get(key + "_at") or ""
+            where = car_where(s, key)
             who = s.get("provider") or "Rental car"
             title = f"🚗 {verb} the car{f' at {clock}' if clock and not tz else ''}: {who}"
-            notes = "\n".join(x for x in (f"Booking code: {code}", s.get("link") or "", "tripmail") if x)
+            notes = "\n".join(x for x in (f"Desk: {desk}" if desk and s.get(key + "_address") else "", f"Booking code: {code}",
+                                         s.get("link") or "", "tripmail") if x)
             out[f"car-{side}:{code}"] = {"title": title, "day": day, "time": clock, "tz": tz, "location": where, "notes": notes}
     return out
+
+
+def airport_desks(state, airports):
+    """A rental car desk at an airport, with no street address from the email: the airport's name and town as its
+    address ("Malaga Luchthaven (AGP)", or a car picked up by the airport's code: "Málaga-Costa del Sol Airport,
+    Malaga"), the one sure place it is; a desk elsewhere keeps none (no guess)."""
+    for s in state.get("stays", {}).values():
+        if s.get("what") != "car" or s.get("cancelled"):
+            continue
+        for key in ("pickup", "dropoff"):
+            if s.get(key + "_address"):
+                continue
+            desk = s.get(key + "_at") or ""
+            code = re.search(r"\(([A-Z]{3})\)", desk) or re.fullmatch(r"([A-Z]{3})", s.get("place") or "")
+            a = airports.get(code.group(1)) if code else None
+            if a:
+                s[key + "_address"] = f"{a.name}, {a.city}"
+
+
+def car_where(s, key):
+    """Where a rental car's pick-up ("pickup") or drop-off ("dropoff") is, for a calendar event or a map: the desk's
+    street address (with the desk's name before it when it is not in it), else the desk, else the town."""
+    desk, place, address = s.get(key + "_at") or "", s.get("place") or "", s.get(key + "_address") or ""
+    where = desk if not place or place.lower() in desk.lower() else ", ".join(x for x in (desk, place) if x)
+    return address or where
 
 
 def run_car_events(state, store, places, now):
@@ -884,7 +910,8 @@ def sync_stays(state, con, dry=False):
                 s["contrail"] = [None, "cancelled"]  # done: not asked again
             continue
         body = {k: s.get(k) or "" for k in STAY_FIELDS}
-        for k in ("address", "paid", "cancel_by", "pickup", "dropoff", "pickup_at", "dropoff_at"):  # only when known: the
+        for k in ("address", "paid", "cancel_by", "pickup", "dropoff", "pickup_at", "dropoff_at", "pickup_address",
+                  "dropoff_address"):  # only when known: the
             # stays sent without one are not all sent again
             if s.get(k):
                 body[k] = s[k]
@@ -1557,6 +1584,7 @@ def run(args, cfg, sec):
         except Exception as e:
             log(f"stays not named: {e!r}")
     try:
+        airport_desks(work, airports)
         sync_stays(work, con, args.dry_run)
         if not args.dry_run:
             save_state(work)
@@ -1692,6 +1720,7 @@ def reread_stays(args, cfg, sec):
             note_stay(work, s, now())
     if cfg.get("stay_names", True):
         name_stays(work, claude_asker(cfg, sec, args.dry_run), args.dry_run)
+    airport_desks(work, load_reference(cfg)[0])
     changed = json.dumps(work.get("stays", {}), sort_keys=True) != before
     con = CairnHTTP(cfg.get("cairn_url") or cfg.get("contrail_url", "http://127.0.0.1:3000"), *load_reference(cfg)[:2])
     sync_stays(work, con, args.dry_run)

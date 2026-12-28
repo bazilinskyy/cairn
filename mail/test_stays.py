@@ -41,6 +41,16 @@ def test_car_pickup_and_dropoff_times():  # the time and desk after the pick-up 
     assert (s.pickup, s.dropoff, s.pickup_at) == ("2026-11-12 10:00", "2026-11-15 10:00", "Centrum, Porto, Portugal"), s
     s = load("vipcars_nl.eml")
     assert (s.pickup, s.dropoff, s.pickup_at) == ("2026-12-03 11:00", "2026-12-09 11:00", "Bangkok stadscentrum"), s
+    s = load("localrent_voucher.eml")  # the address from the voucher PDF's lines, in brackets after the desk
+    pdf = ["Car rental voucher", "Pick up / Получение", "Nha Trang / Нячанг", "Rental office / Офис ( 12 Test Road, North Town, Province )",
+           "29.12.2026", "09:00", "Drop off / Возврат", "Nha Trang", "Rental office ( 12 Test Road, North Town, Province )", "01.01.2027"]
+    got = stays._car_times(["Pickup", "29.12.2026", "Nha Trang, Rental office"], s, datetime(2026, 11, 15), pdf)
+    assert (got["pickup_at"], got["pickup_address"], got["dropoff_address"]) == (
+        "Nha Trang, Rental office", "12 Test Road, North Town, Province", "12 Test Road, North Town, Province"), got
+    assert stays._desk_address(["Te betalen bedrag: | THB 4.500,00", "Rua Nova 12, 8000-123 Faro", "Centrum, Porto"], datetime(2026, 1, 1)) == \
+        "Rua Nova 12, 8000-123 Faro"
+    assert stays._desk_address(["12 nov 2026, 10:00", "Centrum, Porto, Portugal"], datetime(2026, 1, 1)) == ""
+    assert stays._desk_address(["Adres Planta -1, Terminal 2, Test Airport"], datetime(2026, 1, 1)) == "Planta -1, Terminal 2, Test Airport"
     assert [stays._clock(x) for x in ("4:30 PM", "12 nov 2026, 10:00", "03-12-2026 . 11:00", "64.20 EUR", "10.00 uur")] == \
         ["16:30", "10:00", "11:00", "", "10:00"]
 

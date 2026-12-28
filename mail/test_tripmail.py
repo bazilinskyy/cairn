@@ -598,6 +598,11 @@ def test_car_events():  # a rental car's pick-up and drop-off in the calendar, i
         "car-up:C2": {"title": "🚗 Pick up the car: Counter", "day": "2026-11-20", "time": "", "tz": "",
                       "location": "Nowhere", "notes": "Booking code: C2\ntripmail"}}, got  # no return for a counter contract
 
+    car["pickup_address"] = "1 Rua Nova, Faro"  # from the email or its PDF: the event goes there, the desk in the notes
+    got = tripmail.car_events(state, places, now)["car-up:C1"]
+    assert (got["location"], got["notes"].split("\n")[0]) == ("1 Rua Nova, Faro", "Desk: Faro, Rua Nova 1"), got
+    del car["pickup_address"]
+
     class Store:
         def __init__(self):
             self.items, self.calls, self.n = {}, [], 0
@@ -627,6 +632,19 @@ def test_car_events():  # a rental car's pick-up and drop-off in the calendar, i
     assert sorted(state["car_events"]) == ["car-up:C2"] and len(store.items) == 1
     tripmail.run_car_events(state, store, places, tripmail.datetime(2026, 11, 21, 12, 0))  # past: forgotten, not deleted
     assert state["car_events"] == {} and len(store.items) == 1
+
+
+def test_airport_desks():  # a desk at an airport gets the airport as its address; one elsewhere none (no guess)
+    ap = test_parse.airports()
+    code = next(c for c in ap if ap[c].name)
+    state = {"stays": {"A": {"what": "car", "code": "A", "place": "Town", "pickup_at": f"Town Airport ({code})", "dropoff_at": "Main Street desk"},
+                       "B": {"what": "car", "code": "B", "place": code},
+                       "C": {"what": "car", "code": "C", "place": code, "pickup_address": "9 Kept Road, Town"}}}
+    tripmail.airport_desks(state, ap)
+    there = f"{ap[code].name}, {ap[code].city}"
+    assert state["stays"]["A"]["pickup_address"] == there and "dropoff_address" not in state["stays"]["A"], state
+    assert state["stays"]["B"]["pickup_address"] == state["stays"]["B"]["dropoff_address"] == there
+    assert state["stays"]["C"]["pickup_address"] == "9 Kept Road, Town"  # the email's stays
 
 
 def test_blocks_only_in_work_hours_and_for_ground_legs():
