@@ -82,7 +82,7 @@ def test_dry_run_writes_nothing(home):
     finally:
         undo()
     writes = [c for c in cal.calls + con.calls if c[0] != "lookup"  # lookups only read, add_codes only logs in a dry run
-              and not (c[0] == "add_codes" and c[1][-1] is True)]
+              and not (c[0] in ("add_codes", "harmonise") and c[1][-1] is True)]  # these too
     assert writes == [], writes
     assert json.loads((home / "state.json").read_text()) == {"last_uid": 5, "legs": []}
     assert sent == [], sent
@@ -102,7 +102,7 @@ def test_run_applies_and_saves_state(home):
         undo()
     state = json.loads((home / "state.json").read_text())
     assert state["last_uid"] == 7 and [e["flight"] for e in state["legs"]] == ["KL1702"]
-    assert [c[0] for c in cal.calls] == ["create", "add_codes"] and [c[0] for c in con.calls if c[0] != "lookup"] == ["add", "set_booking"]
+    assert [c[0] for c in cal.calls] == ["create", "add_codes", "harmonise"] and [c[0] for c in con.calls if c[0] != "lookup"] == ["add", "set_booking"]
     assert sent == [], sent
 
 
@@ -495,6 +495,17 @@ def test_a_deadline_with_its_own_offset_in_the_town_time():
     assert tripmail.local_cancel_by(tripmail.stays.replace(s, cancel_by="2027-03-07 23:59"), {}).cancel_by == "2027-03-07 23:59"
 
 
+def test_google_flight_events_get_tripmail_titles():
+    ap = test_parse.airports()
+    assert tripmail.tripmail_title("Flight KL 1234 from AMS to LIS", ap) == "✈️ KL1234: Amsterdam - Lisbon"
+    assert tripmail.tripmail_title("Flight WN 0116 from AMS to LIS", ap) == "✈️ WN0116: Amsterdam - Lisbon"
+    assert tripmail.tripmail_title("Flight KL 1234 from AMS to XXX", ap) is None  # an airport not known
+    assert tripmail.tripmail_title("✈️ KL1234: Amsterdam - Lisbon", ap) is None
+    assert tripmail.tripmail_title("Flight to Lisbon with mum", ap) is None  # written by hand
+    assert tripmail.tripmail_title("✈️ KL1234: Amsterdam AMS - Lisbon", ap) == "✈️ KL1234: Amsterdam - Lisbon"  # code not needed
+    assert tripmail.tripmail_title("✈️ FD1234: Bangkok - Udon Thani", TWO) is None  # one it cannot tell stays
+
+
 def test_note_stay_stamps_a_new_booking_once():
     state, now = {}, tripmail.datetime(2026, 10, 22, 8, 0)
     s = tripmail.stays.Stay("booking", "stay", provider="Booking.com", code="9", place="Testville",
@@ -732,17 +743,26 @@ def test_no_block_on_a_day_with_an_all_day_busy_event():
 
 TWO = {"DMK": test_parse.parse.Airport("Don Mueang International Airport", "Bangkok", "Asia/Bangkok", "Thailand"),
        "BKK": test_parse.parse.Airport("Suvarnabhumi Airport", "Bangkok", "Asia/Bangkok", "Thailand"),
-       "UTH": test_parse.parse.Airport("Udon Thani Airport", "Udon Thani", "Asia/Bangkok", "Thailand")}
+       "UTH": test_parse.parse.Airport("Udon Thani Airport", "Udon Thani", "Asia/Bangkok", "Thailand"),
+       "SAN": test_parse.parse.Airport("San Diego International Airport", "San Diego", "America/Los_Angeles", "United States"),
+       "SDM": test_parse.parse.Airport("Brown Field Municipal Airport", "San Diego", "America/Los_Angeles", "United States"),
+       "NZY": test_parse.parse.Airport("North Island Naval Air Station", "San Diego", "America/Los_Angeles", "United States")}
 
 
 def test_a_city_with_two_airports_names_the_airport():
     leg = tripmail.Leg("FD1234", "DMK", "UTH", None, None)
-    assert tripmail.event_title(leg, TWO) == "✈️ FD1234: Bangkok DMK - Udon Thani"
-    state = {"legs": [{"flight": "FD1234", "dep": "DMK", "arr": "UTH", "dep_local": "2027-01-02T13:20:00", "event_id": "E1"},
-                      {"flight": "FD1235", "dep": "UTH", "arr": "DMK", "dep_local": "2026-12-01T13:20:00", "event_id": "E2"},
-                      {"flight": "C88", "dep": "Vientiane", "arr": "Vang Vieng", "dep_local": "2027-01-02T09:00:00", "event_id": "E3"}]}
-    assert tripmail.retitle_targets(state, TWO, "2026-12-17") == [
-        ("E1", "✈️ FD1234: Bangkok - Udon Thani", "✈️ FD1234: Bangkok DMK - Udon Thani")]  # not the past, not trains
+    assert tripmail.event_title(leg, TWO) == "✈️ FD1234: Bangkok - Udon Thani"  # Suvarnabhumi: not international by name
+    tripmail.FLOWN.add("BKK")  # ... but you have flown from it
+    try:
+        assert tripmail.event_title(leg, TWO) == "✈️ FD1234: Bangkok DMK - Udon Thani"
+        assert tripmail.airport_place("SAN", TWO) == "San Diego"  # a municipal field and an air base are no others
+        state = {"legs": [{"flight": "FD1234", "dep": "DMK", "arr": "UTH", "dep_local": "2027-01-02T13:20:00", "event_id": "E1"},
+                          {"flight": "FD1235", "dep": "UTH", "arr": "DMK", "dep_local": "2026-12-01T13:20:00", "event_id": "E2"},
+                          {"flight": "C88", "dep": "Vientiane", "arr": "Vang Vieng", "dep_local": "2027-01-02T09:00:00", "event_id": "E3"}]}
+        assert tripmail.retitle_targets(state, TWO, "2026-12-17") == [
+            ("E1", "✈️ FD1234: Bangkok - Udon Thani", "✈️ FD1234: Bangkok DMK - Udon Thani")]  # not the past, not trains
+    finally:
+        tripmail.FLOWN.discard("BKK")
 
 
 def test_jobs_keep_when_a_failure_began_and_say_how_to_fix_a_login():

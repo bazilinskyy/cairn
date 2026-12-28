@@ -109,6 +109,11 @@ def load_reference(cfg):
     if not towns.exists():
         with urllib.request.urlopen(ground.CITIES_URL, timeout=120) as r:
             zipfile.ZipFile(io.BytesIO(r.read())).extract("cities1000.txt", data)
+    flown = REPO / cfg.get("data_dir", "data") / "flights.json"
+    try:
+        FLOWN.update(x.get(k) for x in json.loads(flown.read_text()) for k in ("from", "to") if x.get(k))
+    except (OSError, ValueError, AttributeError):
+        pass
     return load_airports(REPO / cfg["airports_file"], ground.zone_near(towns)), load_airlines(airlines), ground.load_cities(towns)
 
 
@@ -204,20 +209,26 @@ def event_title(leg, airports):
 
 
 _SHARED = {}
+FLOWN = set()  # airports you have flown from or to (Cairn's flights.json), set by load_reference
+NOT_AIRLINES = re.compile(r"(?i)air force|\bafb\b|air base|naval|\bnas\b|\bjrb\b|army|heliport|seaplane|executive|municipal")
 
 
 def airport_place(code, airports):
-    """An airport's city, with its code when the city has more than one airport ("Bangkok DMK", "London LGW"), so the
-    event says which; the code alone when airports.dat does not know it."""
+    """An airport's city, with its code when the city has another airport that airlines fly to ("Bangkok DMK",
+    "London LGW"), so the event says which; the code alone when airports.dat does not know it. airports.dat lists
+    every field, so another one counts only in the same country, when it is no air base, heliport, municipal or
+    executive field, and is an international airport or one you have flown (San Diego: not Brown Field)."""
     if code not in airports:
         return code
-    if id(airports) not in _SHARED:
-        count = {}
-        for a in airports.values():
-            count[a.city] = count.get(a.city, 0) + 1
-        _SHARED[id(airports)] = count
-    city = airports[code].city
-    return f"{city} {code}" if _SHARED[id(airports)].get(city, 0) > 1 else city
+    key = (id(airports), frozenset(FLOWN))
+    if key not in _SHARED:
+        busy = {}
+        for k, a in airports.items():
+            if (k in FLOWN or re.search(r"(?i)international", a.name)) and not NOT_AIRLINES.search(a.name):
+                busy.setdefault((a.city, a.country), set()).add(k)
+        _SHARED[key] = busy
+    a = airports[code]
+    return f"{a.city} {code}" if _SHARED[key].get((a.city, a.country), set()) - {code} else a.city
 
 
 def title_has_flight(title, flight):
@@ -255,6 +266,30 @@ def retitle_targets(state, airports, today):
             if new != old:
                 out.append((e["event_id"], old, new))
     return out
+
+
+GOOGLE_FLIGHT = re.compile(r"Flight ([A-Z0-9]{2}) ?(\d{1,4}) from ([A-Z]{3}) to ([A-Z]{3})")
+
+
+def tripmail_title(title, airports):
+    """tripmail's title for a flight event Google made from the airline's email ("Flight KL 639 from AMS to SAN" →
+    "✈️ KL639: Amsterdam - San Diego"), so all flights in the calendar read alike; and for one of tripmail's whose
+    airport code is no longer needed or is now ("San Diego SAN" → "San Diego", airport_place). None when it stays."""
+    title = (title or "").strip()
+    m = GOOGLE_FLIGHT.fullmatch(title)
+    if m:
+        if m.group(3) not in airports or m.group(4) not in airports:
+            return None
+        return f"✈️ {m.group(1)}{m.group(2)}: {airport_place(m.group(3), airports)} - {airport_place(m.group(4), airports)}"
+    m = re.fullmatch(r"✈️ ([A-Z0-9]{2}\d{1,4}): (.+) - (.+)", title)
+    if not m:
+        return None
+
+    def side(text):
+        c = re.fullmatch(r"(.+) ([A-Z]{3})", text)
+        return airport_place(c.group(2), airports) if c and c.group(2) in airports and airports[c.group(2)].city == c.group(1) else text
+    new = f"✈️ {m.group(1)}: {side(m.group(2))} - {side(m.group(3))}"
+    return new if new != title else None
 
 
 def code_targets(state, today):
@@ -392,6 +427,24 @@ class EventKitCalendar:
                 ev.setTitle_(new)
                 self._save(ev)
             changed += 1
+        return changed
+
+    def harmonise(self, today, dry=False, days=400):
+        """Coming flights' events that Google made from the airline's email get tripmail's title, and tripmail's own
+        their airport codes as airport_place now has them (tripmail_title)."""
+        start = datetime.combine(today, datetime.min.time())
+        pred = self.store.predicateForEventsWithStartDate_endDate_calendars_(
+            self._ns(start), self._ns(start + timedelta(days=days)), [self.cal])
+        changed = 0
+        for ev in self.store.eventsMatchingPredicate_(pred) or []:
+            old = str(ev.title() or "")
+            new = tripmail_title(old, self.airports)
+            if new:
+                log(f"{'would retitle' if dry else 'retitle'} event {old!r} to {new!r}")
+                if not dry:
+                    ev.setTitle_(new)
+                    self._save(ev)
+                changed += 1
         return changed
 
     def add_codes(self, targets, dry=False):
@@ -1558,6 +1611,9 @@ class Logged:
     def retitle(self, targets):  # this too
         return self.store.retitle(targets, self.dry)
 
+    def harmonise(self, today):  # and this
+        return self.store.harmonise(today, self.dry)
+
     def busy_all_day(self, *a):  # a question, also asked in a dry run
         return self.store.busy_all_day(*a)
 
@@ -1656,6 +1712,10 @@ def run(args, cfg, sec):
             cal.retitle(targets)
     except Exception as e:
         log(f"flight events not retitled: {e!r}")
+    try:  # flights Google put in the calendar from the airline's email: titled as tripmail's own
+        cal.harmonise(now().date())
+    except Exception as e:
+        log(f"Google's flight events not retitled: {e!r}")
     ask = claude_asker(cfg, sec, args.dry_run)
     if cfg.get("stay_names", True):
         try:  # a stay named only in another script: its English town, before Cairn gets it

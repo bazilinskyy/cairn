@@ -422,7 +422,7 @@ In short:
 
 - Reads new Gmail messages every hour, **read only**
 - Finds the flights in booking emails from airlines and agencies, in English and Dutch (KLM, Ryanair, easyJet, eDreams, Gotogate, Booking.com, Air France-KLM and similar layouts)
-- Creates one **calendar event per flight**, for example `✈️ KL1234: Amsterdam - Lisbon`. Events start and end at the right moment in each airport's time zone, with the booking code (PNR) in the notes.
+- Creates one **calendar event per flight**, for example `✈️ KL1234: Amsterdam - Lisbon`. Events start and end at the right moment in each airport's time zone, with the booking code (PNR) in the notes. Where the city has another airport that airlines fly to (an international one, or one you have flown), the code follows the city (`Bangkok DMK`); air bases, heliports and small fields in airports.dat do not count. Flights Google put in the calendar from the airline's email (`Flight KL 1234 from AMS to LIS`) get the same title.
 - Adds the same flight to **Cairn**
 - Also adds **trains, buses and ferries** to the calendar, for example `🚆 EC9236: Breda - Bruxelles Midi` or `🚌 Lisboa (Oriente) - Porto (Campanhã)`, and to Cairn's map
 - Follows **schedule changes, rebookings and cancellations**
