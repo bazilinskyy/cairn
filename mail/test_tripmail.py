@@ -582,6 +582,53 @@ def test_name_stays():  # a stay the email names only in another script gets its
     assert (state["stays"]["HM5"]["place"], state["stays"]["HM5"]["price"]) == ("Hong Kong", "70€"), state["stays"]["HM5"]
 
 
+def test_car_events():  # a rental car's pick-up and drop-off in the calendar, in the town's zone
+    places, now = {"faro": "Europe/Lisbon"}, tripmail.datetime(2026, 11, 1, 12, 0)
+    car = {"what": "car", "provider": "Carly", "code": "C1", "place": "Faro", "start": "2026-11-12", "end": "2026-11-16",
+           "pickup": "2026-11-12 09:30", "dropoff": "2026-11-16", "pickup_at": "Faro, Rua Nova 1", "dropoff_at": "Airport desk",
+           "link": "https://example.com/car"}
+    counter = {"what": "car", "provider": "Counter", "code": "C2", "place": "Nowhere", "start": "2026-11-20", "end": "2026-11-20"}
+    state = {"stays": {"C1": car, "C2": counter, "S1": {"what": "stay", "code": "S1", "start": "2026-11-12", "end": "2026-11-16"}}}
+    got = tripmail.car_events(state, places, now)
+    assert got == {
+        "car-up:C1": {"title": "🚗 Pick up the car: Carly", "day": "2026-11-12", "time": "09:30", "tz": "Europe/Lisbon",
+                      "location": "Faro, Rua Nova 1", "notes": "Booking code: C1\nhttps://example.com/car\ntripmail"},
+        "car-back:C1": {"title": "🚗 Return the car: Carly", "day": "2026-11-16", "time": "", "tz": "Europe/Lisbon",
+                        "location": "Airport desk, Faro", "notes": "Booking code: C1\nhttps://example.com/car\ntripmail"},
+        "car-up:C2": {"title": "🚗 Pick up the car: Counter", "day": "2026-11-20", "time": "", "tz": "",
+                      "location": "Nowhere", "notes": "Booking code: C2\ntripmail"}}, got  # no return for a counter contract
+
+    class Store:
+        def __init__(self):
+            self.items, self.calls, self.n = {}, [], 0
+
+        def create(self, spec):
+            self.n += 1
+            self.items[f"e{self.n}"] = spec
+            self.calls.append("create")
+            return f"e{self.n}"
+
+        def update(self, ref, spec):
+            self.items[ref] = spec
+            self.calls.append("update")
+
+        def remove(self, ref):
+            del self.items[ref]
+            self.calls.append("remove")
+    store = Store()
+    tripmail.run_car_events(state, store, places, now)
+    tripmail.run_car_events(state, store, places, now)
+    assert store.calls == ["create"] * 3, store.calls  # once
+    car["pickup"] = "2026-11-12 10:00"  # moved
+    tripmail.run_car_events(state, store, places, now)
+    assert store.calls[-1] == "update" and store.items[state["car_events"]["car-up:C1"]["ref"]]["time"] == "10:00"
+    car["cancelled"] = True
+    tripmail.run_car_events(state, store, places, now)
+    assert sorted(state["car_events"]) == ["car-up:C2"] and len(store.items) == 1
+    tripmail.run_car_events(state, store, places, tripmail.datetime(2026, 11, 21, 12, 0))  # past: forgotten, not deleted
+    assert state["car_events"] == {} and len(store.items) == 1
+
+
 def test_blocks_only_in_work_hours_and_for_ground_legs():
     ap = test_parse.airports()
     state = {"seen": {"KL1234@2026-11-14": seen_row("KL1234", "AMS", "LIS", "2026-11-14T16:10:00", "2026-11-14T17:55:00")},  # Saturday

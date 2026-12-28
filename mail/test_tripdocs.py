@@ -252,13 +252,32 @@ def test_rental_car_in_transport():
     docs.run(state, AIRPORTS, NOW, ["AMS"])
     transport = g.docs["d1"]["tables"][1]
     assert texts(transport)[1:] == [["✈️ X1: Eindhoven - Faro", "10.11.26 13:45", "", ""],
-                                    ["Rental car", "12–16.11.26", "50€", "Faro. Booking code: D1"],  # in date order
+                                    ["🚗 Pick up the car", "12.11.26", "50€", "Faro. Booking code: D1"],  # in date order
+                                    ["🚗 Return the car", "16.11.26", "", "Faro. Booking code: D1"],  # before that day's flight
                                     ["✈️ X2: Faro - Eindhoven", "16.11.26 18:00", "", ""]], texts(transport)
-    assert (transport[2][0]["linked"], transport[2][0]["link"]) == ("Rental car", "https://example.com/car")
+    assert (transport[2][0]["linked"], transport[2][0]["link"]) == ("🚗 Pick up the car", "https://example.com/car")
     assert texts(g.docs["d1"]["tables"][0])[2][4] == "beach"  # nothing in the Plan
     car["cancelled"] = True
     docs.run(state, AIRPORTS, NOW, ["AMS"])
-    assert texts(g.docs["d1"]["tables"][1])[2] == ["", "", "", ""]
+    assert texts(g.docs["d1"]["tables"][1])[2:4] == [["", "", "", ""], ["", "", "", ""]]
+
+
+def test_rental_car_times_and_desks():  # the email's times put the rows among the flights; a row from before is rewritten
+    g = FakeGoogle({"d1": {"name": "Portugal 2026", "tables": [rows(PLAN), rows(
+        TRANSPORT, ["✈️ X1: Eindhoven - Faro", "10.11.26 13:45", "", ""], ["Rental car", "12–16.11.26", "50€", "Faro. Booking code: D1"],
+        ["✈️ X3: Faro - Porto", "16.11.26 08:00", "", ""], ["✈️ X2: Porto - Eindhoven", "16.11.26 18:00", "", ""], ["", "", "", ""])]}})
+    car = {"what": "car", "code": "D1", "place": "Faro", "country": "Portugal", "start": "2026-11-12", "end": "2026-11-16",
+           "type": "Rental car", "price": "50€", "link": "https://example.com/car", "provider": "Carly"}
+    state = {"stays": {"D1": car}, "docs": {"done": {"car:D1": {"doc": "d1", "spec": {
+        k: car[k] for k in ("what", "code", "place", "country", "start", "end", "type", "price", "link")}}}}}
+    car.update(pickup="2026-11-12 09:30", dropoff="2026-11-16 12:00", pickup_at="Faro, Rua Nova 1", dropoff_at="Porto Airport")
+    tripdocs.TripDocs(g, "folder", lambda m: None).run(state, AIRPORTS, NOW, ["AMS"])
+    assert texts(g.docs["d1"]["tables"][1])[1:] == [
+        ["✈️ X1: Eindhoven - Faro", "10.11.26 13:45", "", ""],
+        ["🚗 Pick up the car", "12.11.26 09:30", "50€", "Carly, Faro, Rua Nova 1. Booking code: D1"],
+        ["✈️ X3: Faro - Porto", "16.11.26 08:00", "", ""],
+        ["🚗 Return the car", "16.11.26 12:00", "", "Carly, Porto Airport. Booking code: D1"],
+        ["✈️ X2: Porto - Eindhoven", "16.11.26 18:00", "", ""], ["", "", "", ""]], texts(g.docs["d1"]["tables"][1])
 
 
 def test_rental_car_after_the_flight_of_its_day():
@@ -269,7 +288,8 @@ def test_rental_car_after_the_flight_of_its_day():
     tripdocs.TripDocs(g, "folder", lambda m: None).run({"stays": {"C1": car, "S1": flat}}, AIRPORTS, NOW, ["AMS"])
     plan, transport = g.docs["d1"]["tables"]
     assert [c["text"] for c in plan[1]][:2] == ["Lagos", "10–14.12.26"], plan
-    assert texts(transport)[2] == ["Rental car", "10–14.12.26", "", "Faro - Airport. Booking code: C1"], texts(transport)
+    assert texts(transport)[2:] == [["🚗 Pick up the car", "10.12.26", "", "Faro - Airport. Booking code: C1"],
+                                    ["🚗 Return the car", "14.12.26", "", "Faro - Airport. Booking code: C1"]], texts(transport)
 
 def test_lone_flight_home_names_the_doc_after_where_it_left():
     g = FakeGoogle({})

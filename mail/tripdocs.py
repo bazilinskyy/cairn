@@ -465,24 +465,39 @@ def stay_cells(stay):
             "price": stay["price"]}
 
 
-def car_text(car):
-    s, e = date.fromisoformat(car["start"]), date.fromisoformat(car["end"])
-    return f"{s:%d}–{e:%d.%m}" if (s.year, s.month) == (e.year, e.month) else f"{s:%d.%m}–{e:%d.%m}"
+PICK_UP, RETURN = "🚗 Pick up the car", "🚗 Return the car"
+
+
+def _back(car):
+    return car.get("side") == "back"
+
+
+def car_moment(car):
+    """(day, "HH:MM") of a rental car's pick-up, or of its drop-off for the return's spec (side "back"); a time not
+    known: the end of the day for a pick-up (after that day's flights), its start for a drop-off (before them)."""
+    at = car.get("dropoff" if _back(car) else "pickup") or ""
+    day = date.fromisoformat(at[:10] if at else car["end" if _back(car) else "start"])
+    return day, at[11:16] or ("00:00" if _back(car) else "23:59")
 
 
 def car_values(car):
-    """The Transport row of a rental car: "Rental car" linked to the booking, its days, its price, its town and code."""
-    days = car_text(car) + "." + car["end"][2:4]
-    return {"transport": ("Rental car", car["link"] or None), "date": days, "price": car["price"],
-            "comments": ". ".join(x for x in (car["place"], f"Booking code: {car['code']}") if x)}
+    """A Transport row of a rental car: "🚗 Pick up the car" (with its price) or "🚗 Return the car" (side "back"),
+    linked to the booking; when and where (the desk as the email names it, else the town), the company and the code."""
+    day, clock = car_moment(car)
+    known = (car.get("dropoff" if _back(car) else "pickup") or "")[11:16]
+    where = car.get("dropoff_at" if _back(car) else "pickup_at") or car.get("place", "")
+    return {"transport": (RETURN if _back(car) else PICK_UP, car.get("link") or None), "date": f"{day:%d.%m.%y}" + (f" {known}" if known else ""),
+            "price": "" if _back(car) else car.get("price", ""),
+            "comments": ". ".join(x for x in (", ".join(y for y in (car.get("provider", ""), where) if y), f"Booking code: {car['code']}") if x)}
 
 
 def car_transport_row(transport, car):
     """("done", row) for the Transport row of this rental car (its code in a link or its comments); else its place in
     date order, as leg_row: ("fill", row) for an empty row there, or ("insert", row to insert below)."""
-    rows, me, after = transport["rows"], (date.fromisoformat(car["start"]), "23:59"), 0  # after that day's flights
+    rows, me, after = transport["rows"], car_moment(car), 0
     for r, row in enumerate(rows[1:], 1):
-        if any(car["code"] in l for c in row for l in c["links"]) or f"Booking code: {car['code']}" in " ".join(c["text"] for c in row):
+        if (any(car["code"] in l for c in row for l in c["links"]) or f"Booking code: {car['code']}" in " ".join(c["text"] for c in row)) \
+                and row[0]["text"].startswith(RETURN) == _back(car):  # the pick-up's row (or one from before: "Rental car") or the return's
             return "done", r
         when = _when(" ".join(c["text"] for c in row))
         if when and when <= me:
@@ -574,6 +589,9 @@ def pick_doc(files, start, end):
 
 # --- one run: what should be in the docs, and making it so ---
 
+CAR_KEYS = ("provider", "pickup", "dropoff", "pickup_at", "dropoff_at")
+
+
 def wanted(state, airports, now, home, skip=()):
     """{item id: spec} for every stay, car, flight, train, bus and ferry that is not over yet, except bookings
     whose code is in skip."""
@@ -582,7 +600,10 @@ def wanted(state, airports, now, home, skip=()):
     out = {}
     for code, s in state.get("stays", {}).items():
         if code not in skip and not s.get("cancelled") and s.get("start") and s.get("end") and s["end"] >= today:
-            out[f"{s['what']}:{code}"] = {k: s.get(k, "") for k in ("what", "code", "place", "country", "start", "end", "type", "price", "link")}
+            out[f"{s['what']}:{code}"] = {k: s.get(k, "") for k in ("what", "code", "place", "country", "start", "end", "type", "price", "link")
+                                          + (CAR_KEYS if s["what"] == "car" else ())}
+            if s["what"] == "car" and (s["end"] != s["start"] or s.get("dropoff")):  # its return: a row of its own
+                out[f"car-back:{code}"] = {**out[f"car:{code}"], "side": "back", "price": ""}
     rows = [r for r in state.get("seen", {}).values() if r["dep"] in airports and r["arr"] in airports]
     trips = plan.trips(rows, home, airports)
     for sid, r in state.get("seen", {}).items():

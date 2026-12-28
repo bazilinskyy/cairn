@@ -657,6 +657,90 @@ class Banners:
         self.ek.delete(ref)
 
 
+class CarEvents:
+    """A rental car's pick-up and drop-off (car_events) as events in the travel calendar: half an hour at the time the
+    booking gives, in the town's zone, with an alert an hour before; all day (the time in the title) when the time
+    or the zone is not known."""
+
+    def __init__(self, ek):
+        self.ek = ek
+
+    def _fill(self, ev, spec):
+        from Foundation import NSTimeZone
+        ev.setTitle_(spec["title"])
+        ev.setLocation_(spec["location"])
+        ev.setNotes_(spec["notes"])
+        if spec["time"] and spec["tz"]:
+            start = datetime.fromisoformat(f"{spec['day']}T{spec['time']}").replace(tzinfo=ZoneInfo(spec["tz"]))
+            ev.setAllDay_(False)
+            ev.setTimeZone_(NSTimeZone.timeZoneWithName_(spec["tz"]))  # the zone first (EventKitCalendar._fill)
+            ev.setStartDate_(self.ek._ns(start))
+            ev.setEndDate_(self.ek._ns(start + timedelta(minutes=30)))
+        else:
+            day = datetime.fromisoformat(spec["day"])
+            ev.setAllDay_(True)
+            ev.setStartDate_(self.ek._ns(day))
+            ev.setEndDate_(self.ek._ns(day))
+
+    def create(self, spec):
+        ev = self.ek.EK.EKEvent.eventWithEventStore_(self.ek.store)
+        ev.setCalendar_(self.ek.cal)
+        self._fill(ev, spec)
+        before = -60 if spec["time"] and spec["tz"] else -9 * 60  # all day: at 15:00 the day before
+        ev.addAlarm_(self.ek.EK.EKAlarm.alarmWithRelativeOffset_(before * 60))
+        self.ek._save(ev)
+        return ev.eventIdentifier()
+
+    def update(self, ref, spec):
+        ev = self.ek.store.eventWithIdentifier_(ref)
+        if ev is not None:
+            self._fill(ev, spec)
+            self.ek._save(ev)
+
+    def remove(self, ref):
+        self.ek.delete(ref)
+
+
+def car_events(state, places, now):
+    """{"car-up:" / "car-back:" + code: spec} for the pick-up and drop-off of each coming rental car in state["stays"],
+    not cancelled: title, day, time ("" when the email gives none), the town's zone, where (the desk the email names,
+    else the town) and notes. No drop-off for a car whose only day is its pick-up's and whose drop-off has no time (a
+    contract signed at the counter: Goldcar's)."""
+    today, zone, out = now.date().isoformat(), stay_zone(state, places), {}
+    for code, s in state.get("stays", {}).items():
+        if s.get("what") != "car" or s.get("cancelled") or not s.get("start"):
+            continue
+        for key, side, verb in (("pickup", "up", "Pick up"), ("dropoff", "back", "Return")):
+            at = s.get(key) or s.get("start" if side == "up" else "end") or ""
+            day, clock = at[:10], at[11:16]
+            if not day or day < today or side == "back" and s.get("end", s["start"]) == s["start"] and not clock:
+                continue
+            tz = ground.town_tz(s.get("place") or "", places) or zone(date.fromisoformat(day), "arr" if side == "up" else "dep")
+            desk, place = s.get(key + "_at") or "", s.get("place") or ""
+            where = desk if not place or place.lower() in desk.lower() else ", ".join(x for x in (desk, place) if x)
+            who = s.get("provider") or "Rental car"
+            title = f"🚗 {verb} the car{f' at {clock}' if clock and not tz else ''}: {who}"
+            notes = "\n".join(x for x in (f"Booking code: {code}", s.get("link") or "", "tripmail") if x)
+            out[f"car-{side}:{code}"] = {"title": title, "day": day, "time": clock, "tz": tz, "location": where, "notes": notes}
+    return out
+
+
+def run_car_events(state, store, places, now):
+    """The car events (car_events) in step in the calendar, kept in state["car_events"]; a past one is left alone."""
+    owned, desired = state.setdefault("car_events", {}), car_events(state, places, now)
+    steps = plan.reconcile(desired, owned)
+    for i in steps["create"]:
+        owned[i] = {"ref": store.create(desired[i]), "spec": desired[i]}
+    for i in steps["update"]:
+        if owned[i]["ref"]:
+            store.update(owned[i]["ref"], desired[i])
+        owned[i]["spec"] = desired[i]
+    for i in steps["remove"]:
+        if owned[i]["ref"] and owned[i]["spec"]["day"] >= now.date().isoformat():
+            store.remove(owned[i]["ref"])
+        del owned[i]
+
+
 def open_extras(cfg, cal):
     """Things, work-calendar blocks and banners; cal is the EventKitCalendar of the travel calendar."""
     return (ThingsTodos(cfg.get("things_project", "✈️ Travel")),
@@ -800,7 +884,8 @@ def sync_stays(state, con, dry=False):
                 s["contrail"] = [None, "cancelled"]  # done: not asked again
             continue
         body = {k: s.get(k) or "" for k in STAY_FIELDS}
-        for k in ("address", "paid", "cancel_by"):  # only when known: the stays sent without one are not all sent again
+        for k in ("address", "paid", "cancel_by", "pickup", "dropoff", "pickup_at", "dropoff_at"):  # only when known: the
+            # stays sent without one are not all sent again
             if s.get(k):
                 body[k] = s[k]
         signature = json.dumps(body, sort_keys=True)
@@ -1524,6 +1609,13 @@ def run(args, cfg, sec):
                    cfg.get("home_timezone", "Europe/Amsterdam"), cfg.get("trip_forms", True), claimed)
         if not args.dry_run:
             save_state(work)
+        if cfg.get("car_events", True):
+            try:  # a rental car's pick-up and drop-off in the travel calendar
+                run_car_events(work, Logged(CarEvents(extras[2].ek), "car event", args.dry_run), places, now())
+                if not args.dry_run:
+                    save_state(work)
+            except Exception as e:
+                log(f"car events not made: {e!r}")
     docs = open_docs(cfg, args.dry_run)
     if docs:
         docs.where = where
@@ -1578,7 +1670,8 @@ def run(args, cfg, sec):
 
 STAYS_QUERY = ("from:booking.com OR from:airbnb.com OR from:hostelworld.com OR from:trip.com OR from:hotels.com OR "
                "from:expediamail.com OR from:expedia.com OR from:discovercars.com OR from:vipcars.com OR rentalcars OR "
-               "from:couchsurfing.com OR from:bewelcome.org")
+               "from:couchsurfing.com OR from:bewelcome.org OR "
+               + " OR ".join(f"from:{k.strip('.')}" for k in stays.RENTALS if k != "rentalcars.com"))  # Localrent, Hertz, ...
 
 
 def reread_stays(args, cfg, sec):

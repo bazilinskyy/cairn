@@ -15,7 +15,7 @@ const coming = [{ id: '2027-03-10', name: 'Trip', start: '2027-03-10', end: '202
   ground: [{ id: 7, date: groundTrips[0].date, mode: 'train', from: 'Larchford', to: 'Oakmere' }, { id: 8, date: '2027-03-15', mode: 'bus', from: 'Oakmere', to: 'Elmstead' }],
   stays: [{ start: '2027-03-12', end: '2027-03-14', hotel: 'Rosehip House', place: 'Jade Bay', code: '5000000001', address: '1 Elm Road, Jade Bay', lat: 1, lon: 2, spot: 'hotel', paid: 'property', price: '700 HKD', cancel_by: '2027-03-10 23:59' },
     { start: '2027-03-14', end: '2027-03-15', place: 'Oakmere', code: 'manual-oakmere', lat: 3, lon: 4 }],
-  cars: [{ start: '2027-03-12', end: '2027-03-14', place: 'Jade Bay', type: 'Small car' }],
+  cars: [{ start: '2027-03-12', end: '2027-03-14', place: 'Jade Bay', type: 'Small car', pickup: '2027-03-12 10:30', pickup_at: 'Harbour desk' }],
   missing: [{ kind: 'stay', key: 'k', text: 'Book a place to stay in Elmstead', when: '2027-03-01', from: '2027-03-15', to: '2027-03-15' }],
   todos: [{ title: 'arrival form', start: '2027-03-11', deadline: '2027-03-12' }, { title: 'some day', start: null, deadline: null }],
   weather: [{ day: '2027-03-12', place: 'Jade Bay', tmin: 10, tmax: 20, rain: 0, code: 0 }] }];
@@ -64,6 +64,10 @@ test('the map gets an address, else a name and town, else the hotel\'s own spot;
   assert.strictEqual(bedQuery(trip.beds[0]), 'Rosehip House, 1 Elm Road, Jade Bay');
   assert.strictEqual(bedQuery({ name: 'Rosehip House', place: 'Jade Bay', country: 'Quillland' }), 'Rosehip House, Jade Bay, Quillland');
   assert.strictEqual(bedQuery(trip.beds[1]), '');
+});
+
+test('a rental car carries when and where it is picked up and dropped off', () => {
+  assert.deepStrictEqual(['pickup', 'pickup_at', 'dropoff', 'dropoff_at'].map(k => trip.cars[0][k]), ['2027-03-12 10:30', 'Harbour desk', '', '']);
 });
 
 test('a rescheduled flight carries the time first booked, and only when it differs', () => {

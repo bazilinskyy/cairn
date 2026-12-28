@@ -32,6 +32,17 @@ def test_localrent_car():
     s = load("localrent_voucher.eml")
     assert (s.kind, s.what, s.provider, s.code, s.place, s.country) == ("booking", "car", "Localrent", "1234567", "Nha Trang", ""), s
     assert (s.start, s.end, s.price, s.link) == (date(2026, 12, 29), date(2027, 1, 1), "100 USD", "https://example.com/localrent-booking-page"), s
+    assert (s.pickup, s.dropoff, s.pickup_at, s.dropoff_at) == ("2026-12-29 09:00", "2027-01-01 09:00", "Nha Trang, Rental office",
+                                                                 "Nha Trang, Rental office"), s
+
+
+def test_car_pickup_and_dropoff_times():  # the time and desk after the pick-up and drop-off labels, in each layout
+    s = load("discovercars_nl.eml")
+    assert (s.pickup, s.dropoff, s.pickup_at) == ("2026-11-12 10:00", "2026-11-15 10:00", "Centrum, Porto, Portugal"), s
+    s = load("vipcars_nl.eml")
+    assert (s.pickup, s.dropoff, s.pickup_at) == ("2026-12-03 11:00", "2026-12-09 11:00", "Bangkok stadscentrum"), s
+    assert [stays._clock(x) for x in ("4:30 PM", "12 nov 2026, 10:00", "03-12-2026 . 11:00", "64.20 EUR", "10.00 uur")] == \
+        ["16:30", "10:00", "11:00", "", "10:00"]
 
 
 def test_booking_hotel():

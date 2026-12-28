@@ -149,13 +149,20 @@ if (typeof document !== 'undefined') {
   }
   function dayHtml(d, now) {
     const line = x => `<div class="card">${x}</div>`;
+    // a rental car's pick-up or drop-off: its time and desk when the booking gave them (tripmail), a map to the desk
+    const carLine = (c, back) => {
+      const at = time(back ? c.dropoff : c.pickup), desk = (back ? c.dropoff_at : c.pickup_at) || '';
+      const where = desk && c.place && !desk.toLowerCase().includes(c.place.toLowerCase()) ? `${desk}, ${c.place}` : desk || c.place;
+      return line(`🚗 ${back ? 'Return' : 'Pick up'} the car${at ? ` at <b>${esc(at)}</b>` : ''}: <b>${esc(c.name)}</b>, ${esc(where)}` +
+        row(mapLink(where, back ? 'Drop-off' : 'Pick-up'), copy(esc(c.provider || 'Booking'), c.code)));
+    };
     const cards = [
       ...d.landings.map(r => line(`${ICON[r.mode] || '🚌'} Arrive ${esc(time(r.arrival))} in <b>${esc(r.to.city || r.to.name)}</b>`)),
       ...d.out.map(b => line(`Check out of <b>${esc(b.name || b.type || 'your stay')}</b>`)),
-      ...d.returns.map(c => line(`🚗 Return the car: <b>${esc(c.name)}</b>, ${esc(c.place)}${row(copy(esc(c.provider || 'Booking'), c.code))}`)),
+      ...d.returns.map(c => carLine(c, true)),
       d.plan?.part === 'morning' ? planCard(d.plan) : '',  // before the ride away
       ...d.rides.map(r => rideCard(r, now)),
-      ...d.cars.map(c => line(`🚗 Pick up the car: <b>${esc(c.name)}</b>, ${esc(c.place)}${row(copy(esc(c.provider || 'Booking'), c.code))}`)),
+      ...d.cars.map(c => carLine(c, false)),
       ...d.beds.map(b => bedCard(b, d.day)),
       d.plan && d.plan.part !== 'morning' ? planCard(d.plan) : '',
       d.onBoard ? line(`🌙 Tonight on the way to <b>${esc(d.onBoard.to.city || d.onBoard.to.name)}</b>`) : '',

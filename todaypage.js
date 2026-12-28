@@ -40,7 +40,8 @@ function bundle(coming, { flights, groundTrips, airports, sights = null, saved =
         paid: s.paid || '', price: s.price == null ? '' : String(s.price), eur: s.paid && s.paid !== 'paid' ? euros(s.price) : null,
         cancel: /^\d{4}/.test(s.cancel_by || '') ? s.cancel_by : '',  // until when cancelling is free, where the stay is
         ...(airportNight(s) && { airport: true, tip: s.tip || '' }) })),  // a night at the airport, and where to sleep there (tripmail)
-      cars: t.cars.map(c => ({ start: c.start, end: c.end || c.start, name: c.type || 'Rental car', place: c.place || '', provider: c.provider || '', code: bookingCode(c) })),
+      cars: t.cars.map(c => ({ start: c.start, end: c.end || c.start, name: c.type || 'Rental car', place: c.place || '', provider: c.provider || '', code: bookingCode(c),
+        pickup: c.pickup || '', dropoff: c.dropoff || '', pickup_at: c.pickup_at || '', dropoff_at: c.dropoff_at || '' })),  // tripmail: when and where
       missing: t.missing.map(m => ({ kind: m.kind, text: m.text, when: m.when, from: m.from || '', to: m.to || '', todo: !!m.todo })),
       todos: t.todos.filter(d => d.start || d.deadline).map(d => ({ title: d.title, start: d.start, deadline: d.deadline })),
       weather: t.weather.map(w => ({ day: w.day, place: w.place, tmin: w.tmin, tmax: w.tmax, rain: w.rain, code: w.code }))

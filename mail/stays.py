@@ -27,6 +27,10 @@ class Stay:
     address: str = ""  # its street address, when the email gives it
     paid: str = ""     # PAID: whether you still have to pay, when the email says
     cancel_by: str = ""  # until when cancelling is free, "2027-03-05 23:59" where the stay is; "no": never; "": not said
+    pickup: str = ""   # a rental car's pick-up, "2026-12-29 09:00" where it is ("2026-12-29" when the email gives no time)
+    dropoff: str = ""  # and its drop-off
+    pickup_at: str = ""   # the desk as the email names it: "Nha Trang, Rental office", "Centrum, Porto, Portugal"
+    dropoff_at: str = ""
     hint: str = ""     # for a place named only in another script ("北角"): the email's words around it (a listing's
                        # title, the host's country calling code), for tripmail to ask its English name (name_stays)
 
@@ -389,6 +393,46 @@ def _block(lines, label, received):
     return "", None
 
 
+TIME = re.compile(r"(?<![\d.,])([01]?\d|2[0-3])[:.]([0-5]\d)(?![\d.,])\s*(?:uur|h|([AaPp])\.?[Mm]\.?)?")
+
+
+def _clock(text):
+    """"09:00" for the first time of day in text ("12 nov 2026, 10:00", "03-12-2026 . 11:00", "4:30 PM"), else ""."""
+    m = TIME.search(re.sub(r"\d{1,4}[./-]\d{1,2}[./-]\d{2,4}", " ", text))  # a date's dots are not a time
+    if not m:
+        return ""
+    h = int(m.group(1)) % 12 + (12 if m.group(3) in ("P", "p") else 0) if m.group(3) else int(m.group(1))
+    return f"{h:02d}:{m.group(2)}"
+
+
+def _car_times(lines, car, received):
+    """{"pickup", "dropoff", "pickup_at", "dropoff_at"} of a rental car: the lines after its pick-up and drop-off
+    labels, up to the other label, give the time (the day is the booking's) and the desk; what is not found is ""."""
+    out = {}
+    for key, label, other, day in (("pickup", PICK_UP, DROP_OFF, car.start), ("dropoff", DROP_OFF, PICK_UP, car.end)):
+        if not day:
+            continue
+        i = next((i for i, l in enumerate(lines) if re.match(rf"(?i)^(?:{label})\b", l)), None)
+        if i is None:
+            continue
+        near = [re.sub(rf"(?i)^(?:{label})\b[^:|]*?[:|]?\s*", "", lines[i])]
+        for l in lines[i + 1:i + 6]:
+            if re.match(rf"(?i)^(?:{other}|{label})\b", l):
+                break
+            near.append(l)
+        when = next((d for d in (_date(x, received) for x in near if x) if d), None)
+        if when and when != day:  # another day than the booking's: not this block
+            continue
+        clock = next((c for c in map(_clock, near) if c), "")
+        out[key] = f"{day.isoformat()} {clock}".strip()
+        desk = next((re.sub(r"^[\s,.|-]+|[\s,.|-]+$", "", TIME.sub("", re.sub(r"\d{1,4}[./-]\d{1,2}[./-]\d{2,4}", "", x)))
+                     for x in near if x and re.search(r"[^\W\d_]{3}", re.sub(r"\d{1,4}[./-]\d{1,2}[./-]\d{2,4}", "", x))
+                     and not _date(x, received) and not re.search(r"(?i)\b(?:time|tijd|date|datum|hours|uren)\b|@|https?:", x)
+                     and len(x) <= 80), "")
+        out[key + "_at"] = desk
+    return out
+
+
 def _transaction(lines):
     """CarTrawler's payment summary: "Transactievaluta: EUR" and "Transactiebedrag: 14.75" on lines of their own."""
     amount = _after(lines, r"Transactiebedrag|Transaction amount", reach=0)
@@ -634,6 +678,8 @@ def parse_email(msg):
     s = rule(subject, lines, html, received)
     if s and s.place and not LATIN.search(s.place):
         s = replace(s, hint=_hint(lines))
+    if s and s.what == "car" and s.kind == "booking" and s.start:
+        s = replace(s, **_car_times(lines, s, received))
     return s if s and s.code else None
 
 
